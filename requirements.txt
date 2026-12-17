@@ -1,0 +1,9 @@
+mcp>=1.27,<2
+playwright>=1.50
+psutil>=6
+pywin32>=306; sys_platform == "win32"
+pillow>=10
+uiautomation>=2.0.20
+requests>=2.31
+pyyaml>=6
+tzdata

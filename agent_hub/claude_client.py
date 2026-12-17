@@ -37,6 +37,10 @@ def get_claude_exe() -> Optional[str]:
     except Exception:
         pass
 
+    own = Path.home() / ".local" / "bin" / "claude.exe"  # отдельная установка Claude Code
+    if own.is_file():
+        return str(own)
+
     search_roots = []
     for root in (os.environ.get("LOCALAPPDATA", ""), str(cfg.OWNER_LOCALAPPDATA)):
         if root and root not in search_roots:
@@ -101,9 +105,10 @@ def get_claude_token() -> Optional[dict]:
 
 
 def get_claude_env() -> dict:
-    """Формирует окружение для запуска claude.exe."""
+    """Окружение для запуска claude. Обычно у него свой вход (claude → /login); вход из приложения Claude
+    берётся, только если человек разрешил это сам: CLAUDE_TOKEN_FROM_DESKTOP в bridge_local.json."""
     env = os.environ.copy()
-    token_data = get_claude_token()
+    token_data = get_claude_token() if getattr(cfg, "CLAUDE_TOKEN_FROM_DESKTOP", True) else None
     if token_data and token_data.get("token"):
         env["CLAUDE_CODE_OAUTH_TOKEN"] = token_data["token"]
         if token_data.get("account_uuid"):
@@ -131,6 +136,8 @@ def is_available() -> bool:
     exe = get_claude_exe()
     if not exe or not os.path.exists(exe):
         return False
+    if not getattr(cfg, "CLAUDE_TOKEN_FROM_DESKTOP", True):
+        return True
     token_data = get_claude_token()
     return bool(token_data and token_data.get("token"))
 
@@ -199,7 +206,7 @@ def ask_claude(
     """
     exe = get_claude_exe()
     if not exe or not os.path.exists(exe):
-        raise RuntimeError("Бинарник Claude Code не найден в AppData\\Local\\Claude-Data")
+        raise RuntimeError("Claude Code не найден: установите его или укажите путь в переменной CLAUDE_CODE_EXE")
 
     env = get_claude_env()
     if extra_env:
@@ -209,7 +216,9 @@ def ask_claude(
     if not os.path.exists(work_dir):
         work_dir = os.path.dirname(os.path.abspath(__file__))
 
-    cmd = [exe, "-p", prompt]
+    # claude.cmd (установка через npm) идёт через cmd.exe, который портит кавычки и переносы: задача — через stdin.
+    via_stdin = exe.lower().endswith((".cmd", ".bat"))
+    cmd = [exe, "-p"] if via_stdin else [exe, "-p", prompt]
     if effort:
         eff_str = str(effort).strip().lower()
         effort_map = {
@@ -232,7 +241,7 @@ def ask_claude(
             cmd,
             env=env,
             cwd=work_dir,
-            stdin=subprocess.DEVNULL,
+            **({"input": prompt} if via_stdin else {"stdin": subprocess.DEVNULL}),
             capture_output=True,
             text=True,
             encoding="utf-8",

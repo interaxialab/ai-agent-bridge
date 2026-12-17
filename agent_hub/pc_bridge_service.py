@@ -158,7 +158,7 @@ logging.basicConfig(
 )
 logger = logging.getLogger("pc_bridge")
 
-LOCAL_PORT = 8767
+LOCAL_PORT = cfg.PC_BRIDGE_PORT
 
 
 def _own_start_time() -> float:
@@ -178,26 +178,33 @@ class ThreadingServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
     daemon_threads = True
 
 
+LOCAL_HOSTS = ("127.0.0.1", "localhost")
+
+
+def local_request(headers) -> bool:
+    """Запрос программы этого ПК, а не веб-страницы: сайт в браузере тоже может послать POST на 127.0.0.1,
+    но браузер добавляет к нему Origin (или Sec-Fetch-Site), а при подмене адреса — чужой Host."""
+    def host(value: str) -> str:
+        return (urllib.parse.urlsplit("//" + value.split("://", 1)[-1]).hostname or "").lower()
+
+    origin, site = headers.get("Origin"), (headers.get("Sec-Fetch-Site") or "none").lower()
+    if origin is not None and host(origin) not in LOCAL_HOSTS:
+        return False
+    return site in ("none", "same-origin") and host(headers.get("Host") or "127.0.0.1") in LOCAL_HOSTS
+
+
 class BridgeRequestHandler(http.server.BaseHTTPRequestHandler):
     def _send_json(self, status_code: int, data: dict):
         body = json.dumps(data, ensure_ascii=False).encode("utf-8")
         self.send_response(status_code)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
-        self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type")
         self.end_headers()
         self.wfile.write(body)
 
-    def do_OPTIONS(self):
-        self.send_response(204)
-        self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type")
-        self.end_headers()
-
     def do_GET(self):
+        if not local_request(getattr(self, "headers", None) or {}):
+            return self._send_json(403, {"ok": False, "error": "Запросы с веб-страниц не принимаются"})
         url = urllib.parse.urlparse(self.path)
         path = url.path
 
@@ -291,6 +298,8 @@ class BridgeRequestHandler(http.server.BaseHTTPRequestHandler):
         self._send_json(404, {"error": "Not found"})
 
     def do_POST(self):
+        if not local_request(getattr(self, "headers", None) or {}):
+            return self._send_json(403, {"ok": False, "error": "Запросы с веб-страниц не принимаются"})
         url = urllib.parse.urlparse(self.path)
         path = url.path
         length = int(self.headers.get("Content-Length", 0))
@@ -550,7 +559,7 @@ def _acquire_single_instance() -> bool:
     try:
         k32 = ctypes.windll.kernel32
         k32.SetLastError(0)
-        h = k32.CreateMutexW(None, False, "Local\\AgentPcBridgeService_8767")
+        h = k32.CreateMutexW(None, False, f"Local\\AgentPcBridgeService_{LOCAL_PORT}")
         err = k32.GetLastError()
         _SINGLE_INSTANCE_MUTEX = h
         if err == 183:  # ERROR_ALREADY_EXISTS
@@ -713,7 +722,7 @@ def run_bridge_folder_sync() -> None:
 
 MAIN_PROXY_SCRIPT = cfg.MAIN_PROXY_SCRIPT
 JIO_PROXY_SCRIPT = cfg.JIO_PROXY_SCRIPT
-NODE_EXE_PATH = Path(r"C:\Program Files\nodejs\node.exe")
+NODE_EXE_PATH = cfg.NODE_JS_EXE
 
 
 def _port_listening(port: int) -> bool:

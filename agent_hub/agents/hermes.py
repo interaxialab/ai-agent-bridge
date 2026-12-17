@@ -67,7 +67,7 @@ def _ask_hermes(prompt: str, depth: int, timeout: int, cwd: Optional[str], sessi
             "hub_parent": (_chain._HUB_TASK_CTX.get() or (None, None))[1],
         }, ensure_ascii=False).encode("utf-8")
         req = urllib.request.Request(
-            "http://127.0.0.1:8767/api/hermes",
+            f"{_paths.cfg.PC_BRIDGE_URL}/api/hermes",
             data=payload,
             headers={"Content-Type": "application/json"},
             method="POST",

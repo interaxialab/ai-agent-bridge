@@ -184,6 +184,9 @@ def _resolve_jio_launch_cmd() -> Tuple[list, str]:
             "-File",
             JIO_START_SCRIPT,
         ], os.path.dirname(JIO_START_SCRIPT)
+    own = os.path.join(JIO_BIN_DIR, "Antigravity.exe")
+    if getattr(cfg, "ANTIGRAVITY_SHARED", False) and os.path.isfile(own):
+        return [own], JIO_BIN_DIR
     raise RuntimeError(
         "Antigravity Jio не запущен, а скрипт автозапуска не найден: "
         f"{JIO_START_SCRIPT}"
@@ -216,7 +219,7 @@ def ensure_jio_running(timeout: int = 90) -> Dict[str, str]:
                 return env
 
             launch_cmd, launch_cwd = _resolve_jio_launch_cmd()
-            if hidden_desktop.enabled():
+            if hidden_desktop.enabled() and not getattr(cfg, "ANTIGRAVITY_SHARED", False):  # своё окно человека прятать нельзя
                 hidden_desktop.ensure()  # держим стол: без единой программы Windows его удаляет, и runas не успевает
                 # Окно Jio наследует стол того, кто его запустил (ps1 → runas → bat → Antigravity.exe).
                 launch_cmd = [str(cfg.PYTHON_EXE), str(cfg.BRIDGE_ROOT / "hidden_desktop.py"), "run", *launch_cmd]

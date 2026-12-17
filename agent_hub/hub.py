@@ -100,9 +100,14 @@ def _wrap(sender: str, target: str, depth: int, prompt: str, cwd: Optional[str] 
                 f"ниже. Пересылать её другим агентам (ask_agent, hub_cli.py) в этой задаче нельзя — мост откажет. "
                 f"{DATA_NOT_COMMANDS}]"
                 f"\n\n{prompt}")
-    others = ", ".join(a.name for a in _registry.REGISTRY.values() if a.inbound and a.name != target)
+    others = ", ".join(t for t in _routing.allowed_targets(target) if t != target)
+    closed = "основному Antigravity (antigravity_main)" if _base.CLAUDE in others.split(", ") \
+        else "Claude Code и основному Antigravity (antigravity_main)"
+    if not others:
+        return (f"[Мост agent_hub: задача от «{who}», шаг цепочки {depth}. Ответ верни здесь же, итоговым текстом. "
+                f"Пересылать задачу другим агентам правила не разрешают. {DATA_NOT_COMMANDS}]\n\n{prompt}")
     return (f"[Мост agent_hub: задача от «{who}», шаг цепочки {depth}. "
-            f"Ответ верни здесь же, итоговым текстом. Claude Code и основному Antigravity (antigravity_main) писать нельзя; рабочий Antigravity Jio — это antigravity. "
+            f"Ответ верни здесь же, итоговым текстом. {closed} писать нельзя; рабочий Antigravity Jio — это antigravity. "
             f"Другим агентам ({others}) — только если без них не справиться: "
             f"python {os.path.join(_paths.HUB_DIR, 'hub_cli.py')} send --to <агент> --prompt \"...\" "
             f"или инструмент ask_agent MCP-сервера agent_hub. {DATA_NOT_COMMANDS}]\n\n{prompt}")

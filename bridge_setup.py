@@ -15,8 +15,12 @@
                    копия у Jio (окно Jio само копирует файл владельца при старте, install делает это сразу)
   startup_vbs      автозагрузка службы pc_bridge_service (через agent_hub/run_pc_bridge.vbs)
   desktop_bat      ярлык «Хаб агентов» на рабочем столе
+  python_path      agent_hub/state/python_path.txt — каким Python запускать службу (его читают .vbs и bridge.ps1)
   backup_task      задача «Agent AI Backup» в Планировщике (ежедневная копия настроек)
   stale_paths      старые пути agent_media\\agent_hub|claude_bridge|gemini_bridge в этих файлах и в ~/.agents/AGENTS.md
+
+Точки из bridge_config.INSTALL_SKIP пропускаются: программы нет или человек отказался (bridge_onboard.py).
+Если подключения уже ведут в другую папку мостов, install останавливается (--takeover — забрать их себе).
 
 Остальные ключи в этих файлах не трогаются. Перед записью копия файла кладётся в
 bridge_config.SETUP_BACKUP_DIR/<время>/.
@@ -99,15 +103,20 @@ def pythonw_exe() -> str:
     return str(w if w.is_file() else cfg.PYTHON_EXE)
 
 
+def _wanted(servers: dict, owner: str) -> dict:
+    """Без серверов, от которых отказались: INSTALL_SKIP — "<программа>:<сервер>"."""
+    return {n: v for n, v in servers.items() if f"{owner}:{n}" not in cfg.INSTALL_SKIP}
+
+
 def claude_servers() -> dict:
-    return {
+    return _wanted({
         "team_bridge": {"command": python_exe(), "args": [str(cfg.CLAUDE_BRIDGE_DIR / "claude_unified_mcp.py")]},
         "gemini_desktop": {"command": python_exe(), "args": [str(cfg.GEMINI_BRIDGE_DIR / "gemini_desktop_mcp.py")]},
-    }
+    }, "claude")
 
 
 def antigravity_servers() -> dict:
-    return {
+    return _wanted({
         "gemini_desktop": {"command": python_exe(), "args": [str(cfg.GEMINI_BRIDGE_DIR / "gemini_desktop_mcp.py")]},
         "agent_hub": {
             "command": python_exe(),
@@ -115,7 +124,7 @@ def antigravity_servers() -> dict:
             "env": {"HUB_SENDER": "antigravity", "PYTHONIOENCODING": "utf-8"},
         },
         "bridge_browser": browser_server(),
-    }
+    }, "antigravity")
 
 
 def browser_server() -> dict:
@@ -185,7 +194,11 @@ def backup_task_action() -> dict:
 # ---------------------------------------------------------------- JSON (MCP)
 
 def _load_json(path: Path) -> dict:
-    return json.loads(path.read_text(encoding="utf-8-sig"))
+    text = path.read_text(encoding="utf-8-sig")
+    data = json.loads(text) if text.strip() else {}  # Antigravity создаёт mcp_config.json пустым
+    if not isinstance(data, dict):
+        raise ValueError("ожидался объект {…}")
+    return data
 
 
 def _json_check(path: Path, servers: dict) -> list[str]:
@@ -290,20 +303,19 @@ def _gemini_render(text: str) -> str:
         m = re.search(r"\n## ", rest)
         post = rest[m.start():] if m else "\n"
         return pre + block + post
-    sep = "" if text.endswith("\n\n") else ("\n" if text.endswith("\n") else "\n\n")
+    sep = "" if not text or text.endswith("\n\n") else ("\n" if text.endswith("\n") else "\n\n")
     return text + sep + block + "\n"
 
 
 def _gemini_check() -> list[str]:
     path = cfg.OWNER_GEMINI_MD
-    if not path.is_file():
-        return [f"нет файла {path}"]
-    text = path.read_text(encoding="utf-8")
+    text = path.read_text(encoding="utf-8") if path.is_file() else ""
     probs = []
     if _gemini_render(text) != text:
         probs.append(f"{path}: раздел ролей не совпадает с agent_hub/antigravity_rules.md")
     jio = cfg.JIO_GEMINI_MD
-    if jio.parent.is_dir() and (not jio.is_file() or jio.read_bytes() != path.read_bytes()):
+    if jio != path and jio.parent.is_dir() and path.is_file() \
+            and (not jio.is_file() or jio.read_bytes() != path.read_bytes()):
         probs.append(f"{jio}: отличается от GEMINI.md владельца (окно Jio скопирует его при старте; install — сразу)")
     return probs
 
@@ -313,13 +325,13 @@ def _gemini_fix(ctx: Ctx) -> list[str]:
         return []
     out = []
     path = cfg.OWNER_GEMINI_MD
-    text = path.read_text(encoding="utf-8")
+    text = path.read_text(encoding="utf-8") if path.is_file() else ""
     new = _gemini_render(text)
     if new != text:
         ctx.write_text(path, new)
         out.append(f"{path}: раздел ролей")
     jio = cfg.JIO_GEMINI_MD
-    if jio.parent.is_dir():
+    if jio != path and jio.parent.is_dir():
         data = new.encode("utf-8")
         if not jio.is_file() or jio.read_bytes() != data:
             if not ctx.dry_run:
@@ -337,7 +349,9 @@ TABLE_END = "<!-- agents-table:end -->"
 
 def agent_table_docs() -> list[Path]:
     """Документы агентов с таблицей «Кто кому пишет» (GEMINI.md Jio получает копию через gemini_md)."""
-    return [cfg.BRIDGE_ROOT / "README.md", cfg.OWNER_GEMINI_MD, cfg.AGENTS_MD, cfg.HUB_DIR / "RULES.md",
+    # С личными правилами (rules.local.json) файлы из git не правим: иначе обновление репозитория упрётся в конфликт.
+    shared = [] if cfg.RULES_PATH.name == "rules.local.json" else [cfg.BRIDGE_ROOT / "README.md", cfg.HUB_DIR / "RULES.md"]
+    return [*shared, cfg.OWNER_GEMINI_MD, cfg.AGENTS_MD,
             cfg.HUB_DIR / "work" / "deepseek" / "AGENTS.md", cfg.HUB_DIR / "work" / "hermes" / "AGENTS.md"]
 
 
@@ -455,6 +469,17 @@ def _startup_fix(ctx: Ctx) -> list[str]:
     return [f"{cfg.STARTUP_VBS}"]
 
 
+def _pypath_bytes() -> bytes:
+    return b"\xff\xfe" + (python_exe() + "\r\n").encode("utf-16-le")
+
+
+def _pypath_fix(ctx: Ctx) -> list[str]:
+    if _file_check(cfg.PYTHON_PATH_FILE, _pypath_bytes(), "путь к Python") == []:
+        return []
+    ctx.write_text(cfg.PYTHON_PATH_FILE, python_exe() + "\r\n", encoding="utf-16-le", bom=True)
+    return [f"{cfg.PYTHON_PATH_FILE}"]
+
+
 def _bat_bytes() -> bytes:
     return desktop_bat_text().encode("utf-8")
 
@@ -561,7 +586,37 @@ def _stale_check() -> list[str]:
 
 # ---------------------------------------------------------------- реестр
 
+SCRIPT_RX = re.compile(r"([A-Za-z]:[\\/][^\"'\n]*?)[\\/]+(?:agent_hub|claude_bridge|gemini_bridge)[\\/]+(\w+\.(?:py|vbs))")
+
+
+def foreign_copies() -> list[str]:
+    """Подключения, которые ведут в другую, живую папку мостов. Переехавшая папка (файла больше нет) — не чужая."""
+    found = []
+    for path in (cfg.CLAUDE_JSON, cfg.ANTIGRAVITY_MCP_CONFIG, cfg.HERMES_CONFIG, cfg.STARTUP_VBS):
+        if not path.is_file():
+            continue
+        raw = path.read_bytes()
+        text = raw.decode("utf-16") if raw.startswith(b"\xff\xfe") else raw.decode("utf-8", "replace")
+        if path == cfg.CLAUDE_JSON:
+            try:
+                text = json.dumps(json.loads(text).get("mcpServers") or {}, ensure_ascii=False)
+            except ValueError:
+                continue
+        text = text.replace("\\\\", "\\")
+        for m in SCRIPT_RX.finditer(text):
+            root = os.path.normcase(os.path.normpath(m.group(1)))
+            if root != os.path.normcase(str(cfg.BRIDGE_ROOT)) and os.path.isfile(m.group(0)):
+                line = f"{path} → {os.path.normpath(m.group(1))}"
+                if line not in found:
+                    found.append(line)
+    return found
+
+
 def points() -> list[Point]:
+    return [p for p in _all_points() if p.name not in cfg.INSTALL_SKIP]
+
+
+def _all_points() -> list[Point]:
     return [
         Point("claude_mcp", "MCP в Claude Code",
               lambda: _json_check(cfg.CLAUDE_JSON, claude_servers()),
@@ -572,6 +627,8 @@ def points() -> list[Point]:
         Point("hermes_mcp", "MCP в Hermes", _hermes_check, _hermes_fix),
         Point("agent_tables", "Таблицы «Кто кому пишет»", _tables_check, _tables_fix),
         Point("gemini_md", "Раздел ролей в GEMINI.md", _gemini_check, _gemini_fix),
+        Point("python_path", "Python для службы",
+              lambda: _file_check(cfg.PYTHON_PATH_FILE, _pypath_bytes(), "файла с путём к Python"), _pypath_fix),
         Point("startup_vbs", "Автозагрузка службы", lambda: _file_check(cfg.STARTUP_VBS, _startup_bytes(), "автозагрузка"),
               _startup_fix),
         Point("desktop_bat", "Ярлыки «Хаб агентов» и «Окна агентов»", _bat_check, _bat_fix),
@@ -602,7 +659,11 @@ def install(dry_run: bool = False, verbose: bool = True) -> list[str]:
     for p in points():
         if p.fix is None:
             continue
-        done = p.fix(ctx)
+        try:
+            done = p.fix(ctx)
+        except Exception as exc:  # noqa: BLE001  одна повреждённая настройка не должна срывать остальные
+            print(f"не получилось: {p.title}: {type(exc).__name__}: {exc}")
+            continue
         changed += done
         if verbose:
             for d in done:
@@ -621,8 +682,16 @@ def main(argv: Optional[list[str]] = None) -> int:
     ap = argparse.ArgumentParser(description="Установщик и проверка точек подключения мостов")
     ap.add_argument("command", choices=["doctor", "install"])
     ap.add_argument("--dry-run", action="store_true", help="для install: только показать изменения")
+    ap.add_argument("--takeover", action="store_true",
+                    help="для install: забрать подключения у другой папки мостов на этом ПК")
     args = ap.parse_args(argv)
     if args.command == "install":
+        foreign = foreign_copies()
+        if foreign and not args.takeover:
+            print("На этом ПК уже подключены мосты из другой папки — ничего не меняю, чтобы агенты не потеряли к ним доступ:")
+            print("\n".join("  " + f for f in foreign))
+            print("Обновите ту копию. Заменить её этой: install --takeover.")
+            return 2
         install(dry_run=args.dry_run)
         if args.dry_run:
             return 0

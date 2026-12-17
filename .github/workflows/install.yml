@@ -1,0 +1,40 @@
+name: Установка с нуля
+on:
+  push:
+    branches: [main, install-test]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  install:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.10", "3.13"]
+    env:
+      PYTHONIOENCODING: utf-8
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: "Мои мосты/ai agent bridge"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Claude Code и программы из инструкции
+        shell: pwsh  # Windows PowerShell читает файл шага без BOM и портит русские буквы
+        run: |
+          npm install -g @anthropic-ai/claude-code agent-desktop @playwright/mcp
+          python -m pip install -q -r "Мои мосты\ai agent bridge\requirements.txt"
+      - name: Установка по INSTALL_AGENT.md
+        shell: pwsh  # Windows PowerShell читает файл шага без BOM и портит русские буквы
+        run: python "Мои мосты\ai agent bridge\.github\smoke_install.py" "Мои мосты\ai agent bridge"
+      - name: Быстрые проверки
+        if: always()
+        shell: pwsh  # Windows PowerShell читает файл шага без BOM и портит русские буквы
+        run: |
+          cd "Мои мосты\ai agent bridge"
+          python agent_hub\bridge_audit_tests.py --fast

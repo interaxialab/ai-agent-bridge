@@ -71,7 +71,7 @@ def agent_chain(sender: str, target: str, rules: Optional[dict] = None) -> list:
     """Цель и запасные агенты, которым отправитель может писать (не он сам, не claude, не Argon/Flow)."""
     rules = rules or _routing.load_rules()
     extra = (rules.get("fallback", {}).get("agents", {}) or {}).get(target, [])
-    allowed = set(_registry.AGENTS) if sender in _base.HUMAN_SENDERS else set(_routing.allowed_targets(sender, rules))
+    allowed = set(_routing.allowed_targets(sender, rules))
     out = [target]
     for a in extra:
         if a not in out and a != sender and a in allowed and a not in _registry.EXECUTE_ONLY and a in _registry.AGENTS:

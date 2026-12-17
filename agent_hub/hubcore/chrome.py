@@ -82,6 +82,8 @@ def _active_account_index(acc_cfg: Optional[dict], list_key: str = "argon_list",
 
 def _find_chrome() -> Optional[str]:
     import shutil
+    if _paths.cfg.CHROME_EXE.is_file():
+        return str(_paths.cfg.CHROME_EXE)
     chrome = shutil.which("chrome")
     if chrome and os.path.isfile(chrome):
         return chrome
@@ -292,7 +294,7 @@ def ensure_gemini_running(wait_seconds: int = 40, profile_dir: Optional[str] = N
         try:
             import urllib.request
             req = urllib.request.Request(
-                "http://127.0.0.1:8767/api/launch",
+                f"{_paths.cfg.PC_BRIDGE_URL}/api/launch",
                 data=json.dumps({"agent": "argon", "profile_dir": profile_dir}).encode("utf-8"),
                 headers={"Content-Type": "application/json"},
                 method="POST",

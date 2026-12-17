@@ -21,7 +21,7 @@ if hasattr(sys.stdout, "reconfigure"):
     sys.stderr.reconfigure(encoding="utf-8")
 
 
-SERVICE_URL = "http://127.0.0.1:8767"
+SERVICE_URL = hub.cfg.PC_BRIDGE_URL
 SERVICE_WAIT = 100  # с: оболочки агентов обычно обрывают команду через 2 минуты
 
 
@@ -53,7 +53,7 @@ def _service(path: str, body: dict | None = None) -> dict:
         except ValueError:
             raise hub.HubError(f"служба моста ответила {e.code}") from e
     except OSError as e:
-        raise hub.HubError(f"служба моста (127.0.0.1:8767) недоступна: {e}") from e
+        raise hub.HubError(f"служба моста ({SERVICE_URL}) недоступна: {e}") from e
 
 
 def _wait_service(task_id: str) -> int:

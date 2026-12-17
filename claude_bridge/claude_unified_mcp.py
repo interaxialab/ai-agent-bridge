@@ -22,6 +22,15 @@ import bridge_control  # noqa: E402
 _STARTED_AT = bridge_control.own_start_time()
 
 
+def _denied(target: str) -> str:
+    """Текст отказа, если правила моста не разрешают Claude Code этого агента ("" — можно)."""
+    try:
+        agent_hub.check_route("claude", target, 1)
+        return ""
+    except agent_hub.HubError as e:
+        return f"Отказ моста: {e}"
+
+
 @mcp.tool()
 async def bridge_status(full: bool = False) -> str:
     """Состояние мостов. Без параметров — свежий ли код у этого MCP-сервера (если нет — нужен перезапуск
@@ -64,6 +73,8 @@ async def ask_antigravity(
         conversation_id: Опциональный ID существующего диалога.
         timeout: Таймаут в секундах (по умолчанию 600).
     """
+    if _denied("antigravity"):
+        return _denied("antigravity")
     if mode == "chat" or conversation_id:
         target = conversation_id if (conversation_id and conversation_id not in ("active", "current")) else None
         return antigravity_client.send_chat_message(content=prompt, title="Claude Code", recipient_id=target)
@@ -111,6 +122,8 @@ async def ask_gemini_argon(
         new_chat: True — начать чистый сеанс (по умолчанию). False — продолжить текущий диалог в окне Gemini.
         timeout: Таймаут ожидания в секундах (по умолчанию 600).
     """
+    if _denied("argon"):
+        return _denied("argon")
     return await gemini_client.ask_argon(
         prompt=prompt,
         account_index=account_index,

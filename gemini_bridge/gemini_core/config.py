@@ -13,7 +13,7 @@ from playwright.async_api import async_playwright  # noqa: E402,F401  тесты
 CDP_URL = cfg.GEMINI_CDP_URL
 
 HUB_DIR = cfg.HUB_DIR
-RULES_PATH = HUB_DIR / "rules.json"
+RULES_PATH = getattr(cfg, "RULES_PATH", cfg.HUB_DIR / "rules.json")  # getattr: модуль могут загрузить процессы, начатые до обновления моста
 ARGON_COOLDOWN_PATH = HUB_DIR / "state" / "argon_cooldown.json"
 ARGON_DOWNGRADE_COOLDOWN_MIN = 15.0
 # Модели нет на аккаунте (тариф/регион): дольше, чем при разовом сбросе на Flash.

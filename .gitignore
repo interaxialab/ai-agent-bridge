@@ -31,3 +31,7 @@ credentials*.json
 api_keys*
 secrets*
 bridge_local.json
+
+# Личные правила «кто кому пишет» (bridge_onboard.py) и ответы на вопросы установки
+agent_hub/rules.local.json
+answers.json

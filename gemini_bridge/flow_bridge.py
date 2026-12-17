@@ -18,7 +18,7 @@ CHROME_EXE = str(cfg.CHROME_EXE)
 FLOW_DATA_DIR = str(cfg.FLOW_DATA_DIR)
 STATE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "flow_quota_state.json")
 HUB_DIR = cfg.HUB_DIR
-RULES_PATH = HUB_DIR / "rules.json"
+RULES_PATH = getattr(cfg, "RULES_PATH", cfg.HUB_DIR / "rules.json")  # getattr: модуль могут загрузить процессы, начатые до обновления моста
 FLOW_COOLDOWN_PATH = HUB_DIR / "state" / "flow_cooldown.json"
 FLOW_COOLDOWN_MIN = 30.0
 # У аккаунта без подписки 50 кредитов в месяц: кончились — раньше суток пробовать незачем
@@ -317,7 +317,7 @@ class GoogleFlowBridge:
             try:
                 import urllib.request
                 req = urllib.request.Request(
-                    "http://127.0.0.1:8767/api/launch",
+                    f"{cfg.PC_BRIDGE_URL}/api/launch",
                     data=json.dumps({"agent": "flow", "profile_dir": profile_dir}).encode("utf-8"),
                     headers={"Content-Type": "application/json"},
                     method="POST",

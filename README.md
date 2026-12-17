@@ -7,8 +7,11 @@ Google Flow в Chrome) дают друг другу задачи, пользую
 > Chrome) call each other over MCP, share desktop and browser tools, and run their windows on a separate hidden desktop.
 > Docs and code comments are in Russian.
 
-Это обезличенная копия личной рабочей системы, а не готовый продукт: имена (`owner`), пути и аккаунты заменены примерами,
-часть кода рассчитана на два окна Antigravity под двумя пользователями Windows (второй здесь называется `Jio`).
+[![Установка с нуля](https://github.com/interaxialab/ai-agent-bridge/actions/workflows/install.yml/badge.svg)](https://github.com/interaxialab/ai-agent-bridge/actions/workflows/install.yml)
+Установка проверяется на чистой Windows при каждом обновлении.
+
+Это обезличенная копия личной рабочей системы: имена (`owner`) и аккаунты заменены примерами. Antigravity может работать в двух
+режимах: ваше обычное окно или отдельное под вторым пользователем Windows (в коде он называется `Jio`).
 
 ## Что умеет
 - **Один вход для всех агентов** — `ask_agent(to, prompt)` через MCP или командную строку. Кто кому может писать, задаёт
@@ -26,35 +29,46 @@ Google Flow в Chrome) дают друг другу задачи, пользую
 - **Ключи API** — в хранилище, зашифрованном Windows DPAPI (`secret_store.py`); в коде ключей нет.
 - **«Хаб агентов»** — локальная страница: состояние, задачи, ключи, журнал.
 
-## Что нужно
-- Windows 10/11, Python 3.10+, Google Chrome, Node.js.
-- `pip install mcp playwright psutil pywin32 pillow`
-- Для чтения надписей — русский и (или) английский язык Windows с распознаванием текста
-- `npm install -g agent-desktop @playwright/mcp`
-- Те агенты, которыми вы пользуетесь. Остальные просто будут недоступны.
-
 ## Установка
-1. Скачайте репозиторий.
-2. Скопируйте `bridge_local.example.json` в `bridge_local.json` и впишите своё. Этот файл в git не попадает. Любой путь из
-   `bridge_config.py` меняется там же или переменной `BRIDGE_<ИМЯ>`.
-3. В `agent_hub/rules.json` замените `account1@example.com` на свой аккаунт и профиль Chrome.
-4. Посмотрите, что изменит установка, и только потом запускайте её: она правит настройки MCP у Claude Code, Antigravity и
-   Hermes, автозагрузку и ярлыки (копии прежних файлов — в `agent_hub/state/setup_backups`).
+**Проще всего — через агента.** Скажите своему Claude Code или Antigravity:
+
+> Установи мост из https://github.com/interaxialab/ai-agent-bridge по файлу INSTALL_AGENT.md. Спрашивай меня о правах агентов.
+
+Агент проверит, что есть на компьютере, задаст вопросы (каких агентов подключить, кто кому может давать задачи, можно ли
+давать задачи Claude Code), покажет таблицу прав и после вашего согласия подключит всё сам. Пароли и ключи он не спрашивает.
+
+**Нужны:** Windows 10/11, Python 3.10+ (с python.org или через winget, не из Microsoft Store) и хотя бы один агент. Google
+Chrome и Node.js — для Gemini, Flow, фонового браузера и управления программами.
+
+<details><summary>Вручную</summary>
 
 ```powershell
-.\bridge.ps1 install -DryRun
-.\bridge.ps1 install
-.\bridge.ps1 start
-.\bridge.ps1 status
+git clone https://github.com/interaxialab/ai-agent-bridge
+cd ai-agent-bridge
+python -m pip install -r requirements.txt
+npm install -g agent-desktop @playwright/mcp
+python bridge_onboard.py questions
 ```
+Запишите ответы в `answers.json` (пример — в [INSTALL_AGENT.md](INSTALL_AGENT.md)), затем:
 
-Ключи добавляются в «Хабе агентов», вкладка «Ключи».
+```powershell
+python bridge_onboard.py apply answers.json
+powershell -NoProfile -ExecutionPolicy Bypass -File .\bridge.ps1 install -DryRun
+powershell -NoProfile -ExecutionPolicy Bypass -File .\bridge.ps1 install
+powershell -NoProfile -ExecutionPolicy Bypass -File .\bridge.ps1 start
+```
+</details>
+
+Установка меняет только настройки MCP выбранных агентов, автозапуск и ярлыки; копии прежних файлов — в
+`agent_hub/state/setup_backups`. Если на ПК уже подключён мост из другой папки, она остановится и ничего не тронет. Личные
+настройки (`bridge_local.json`) и права (`agent_hub/rules.local.json`) в git не попадают.
 
 ## Карта папок
 | Папка / файл | Что там |
 |---|---|
 | `bridge.ps1` | управление: `status`, `start`, `stop`, `restart`, `doctor`, `install`, `test`, `show` |
 | `bridge_config.py` | все пути и адреса |
+| `bridge_onboard.py` | первая настройка: что есть на ПК, вопросы, права |
 | `hidden_desktop.py` | скрытый рабочий стол |
 | `secret_store.py`, `local_secrets.py` | зашифрованные ключи |
 | `agent_hub/` | ядро, правила, служба, MCP-сервер, «Хаб агентов», проверки |
@@ -63,6 +77,8 @@ Google Flow в Chrome) дают друг другу задачи, пользую
 | `docs/` | что делать при сбоях и как устроены мосты |
 
 ## Кто кому пишет
+Ниже — правила до настройки. Ваши показывает `python bridge_onboard.py rights`.
+
 <!-- agents-table:begin -->
 <!-- Таблицу строит bridge_setup.py из agent_hub/rules.json (allow) и agent_hub/agents/; правьте их, не этот текст. -->
 | Отправитель | Может писать |
@@ -77,7 +93,7 @@ Google Flow в Chrome) дают друг другу задачи, пользую
 
 ## Безопасность
 - Агенты получают доступ к программам и файлам вашего ПК. Давайте его только тем, кому доверяете.
-- Служба и хаб слушают только `127.0.0.1`. Не открывайте порты 8765, 8767, 9222 и 9223 наружу: через 9222 и 9223 доступен
+- Служба и хаб слушают только `127.0.0.1`, запросы с веб-страниц служба отклоняет. Не открывайте порты 8765, 8767, 9222 и 9223 наружу: через 9222 и 9223 доступен
   Chrome с вашими входами.
 - Управление сайтами Gemini и Flow через браузер зависит от их вёрстки и может не соответствовать условиям сервиса —
   проверьте их сами. Не используйте мост для обхода лимитов с помощью нескольких аккаунтов.

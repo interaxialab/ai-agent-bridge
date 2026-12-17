@@ -16,7 +16,7 @@ LOG_DIR = os.path.join(HUB_DIR, "log")
 MSG_DIR = os.path.join(HUB_DIR, "messages")
 LOCK_DIR = os.path.join(HUB_DIR, "locks")
 WORK_DIR = os.path.join(HUB_DIR, "work")
-RULES_PATH = os.path.join(HUB_DIR, "rules.json")
+RULES_PATH = str(cfg.RULES_PATH)
 if HUB_DIR not in sys.path:
     sys.path.insert(0, HUB_DIR)
 
@@ -42,7 +42,7 @@ DSH_CLI_JS = os.path.join(_DSH_LOCAL, "Programs", "DeepSeek Harness", "resources
                           "dsh", "node_modules", "@deepseek-ai", "dsh-desktop-host", "lib", "cli.js")
 DSH_PATCH = os.path.join(HUB_DIR, "deepseek", "bridge.patch.yml")
 HERMES_EXE = os.path.join(_HERMES_LOCAL, "hermes", "bin", "hermes.exe")
-NODE_EXE = r"C:\Program Files\nodejs\node.exe"
+NODE_EXE = str(cfg.NODE_JS_EXE)
 JIO_ROLES_PATH = os.path.join(HUB_DIR, "jio_roles.json")
 
 

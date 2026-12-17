@@ -31,7 +31,7 @@ import sys as _bsys, os as _bos  # корень мостов — для bridge_c
 _bsys.path.insert(0, _bos.path.dirname(_bos.path.dirname(_bos.path.abspath(__file__))))
 import bridge_config as cfg  # noqa: E402
 JIO_DB = str(cfg.JIO_CONVERSATIONS_DB)
-JIO_EXE_MARK = "Antigravity_Jio_Bin"
+JIO_EXE_MARK = cfg.JIO_MARK
 HUB_ACTIVE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "active")
 
 
@@ -150,6 +150,8 @@ def close_windows(pids: Iterable[int]) -> int:
 
 def check_once(logger=None, now: Optional[float] = None) -> str:
     """Один проход сторожа. Возвращает, что сделано (для журнала и тестов)."""
+    if cfg.ANTIGRAVITY_SHARED:
+        return "окно человека не закрываем"
     now = now or time.time()
     procs = jio_processes()
     if not procs:

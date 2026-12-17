@@ -132,7 +132,8 @@ def state() -> dict:
     cds = hub._cooldowns()
     limits = rules.get("daily_limits", {})
     agents = []
-    for name in AGENT_META:
+    off = hub.owner("load_rules").disabled_agents(rules)
+    for name in (n for n in AGENT_META if n not in off):
         chain = hub.model_chain(name, rules) if name not in hub.EXECUTE_ONLY else [None]
         models = []
         for m in chain:

@@ -36,6 +36,10 @@ if hasattr(sys.stderr, "reconfigure"):
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import bridge_config as cfg  # noqa: E402
 
+if "--fast" in sys.argv or sys.argv[0] == "-c":  # проверки кода рассчитаны на rules.json из git, а не на личные правила этого ПК
+    cfg.RULES_PATH = cfg.HUB_DIR / "rules.json"
+    cfg.INSTALL_SKIP = ()
+
 MEDIA_ROOT = cfg.MEDIA_ROOT  # ролики (вне мостов)
 BRIDGE_ROOT = cfg.BRIDGE_ROOT
 HUB_DIR = cfg.HUB_DIR
@@ -194,9 +198,9 @@ def check_hub_rules_and_routing() -> list[str]:
         errors.append(f"Регрессия _ask_argon / agent_chain: {exc}")
 
     # Регрессия: кросс-пользовательские пути DSH_EXE/HERMES_EXE и проброс **kw (ultracode) в _ask_claude
-    if not os.path.isfile(hub.DSH_EXE):
+    if not os.path.isfile(hub.DSH_EXE) and os.path.isdir(os.path.dirname(hub.DSH_EXE)):
         errors.append(f"hub.DSH_EXE не найден на диске: {hub.DSH_EXE!r}")
-    if not os.path.isfile(hub.HERMES_EXE):
+    if not os.path.isfile(hub.HERMES_EXE) and os.path.isdir(os.path.dirname(hub.HERMES_EXE)):
         errors.append(f"hub.HERMES_EXE не найден на диске: {hub.HERMES_EXE!r}")
     try:
         with tempfile.TemporaryDirectory() as _cl_tmp, \
@@ -223,15 +227,16 @@ def check_clients_and_mcp_signatures() -> list[str]:
     import desktop_bridge
     import hub_mcp
 
-    if not claude_client.is_available():
+    if claude_client.get_claude_exe() and not claude_client.is_available():
         errors.append("claude_client.is_available() вернул False")
     claude_exe = claude_client.get_claude_exe()
-    if not claude_exe or not os.path.isfile(claude_exe):
+    if claude_exe and not os.path.isfile(claude_exe):
         errors.append(f"claude_client.get_claude_exe() не найден на диске: {claude_exe!r}")
 
-    if not os.path.isfile(antigravity_client.LANG_SERVER_EXE):
+    no_antigravity = not os.path.isfile(antigravity_client.LANG_SERVER_EXE) and not cfg.JIO_BIN_DIR.is_dir()
+    if not no_antigravity and not os.path.isfile(antigravity_client.LANG_SERVER_EXE):
         errors.append(f"LANG_SERVER_EXE не найден: {antigravity_client.LANG_SERVER_EXE}")
-    if "Antigravity_Jio_Bin" not in antigravity_client.LANG_SERVER_EXE:
+    if not cfg.ANTIGRAVITY_SHARED and "Antigravity_Jio_Bin" not in antigravity_client.LANG_SERVER_EXE:
         errors.append(f"LANG_SERVER_EXE должен указывать на Antigravity_Jio_Bin: {antigravity_client.LANG_SERVER_EXE}")
     ls_env = antigravity_client.get_ls_environment()
     for env_key in (
@@ -240,7 +245,7 @@ def check_clients_and_mcp_signatures() -> list[str]:
         "ANTIGRAVITY_PROJECT_ID",
         "ANTIGRAVITY_APP_DATA_DIR",
     ):
-        if not ls_env.get(env_key):
+        if not ls_env.get(env_key) and not no_antigravity:
             errors.append(f"antigravity_client.get_ls_environment() не заполнил {env_key}")
     if cfg.JIO_APP_DATA_DIR.as_posix() != ls_env.get("ANTIGRAVITY_APP_DATA_DIR"):
         errors.append(f"ANTIGRAVITY_APP_DATA_DIR должен указывать на Jio, получено: {ls_env.get('ANTIGRAVITY_APP_DATA_DIR')!r}")
@@ -2213,7 +2218,7 @@ def check_antigravity_hydrogen_xhigh() -> list[str]:
         if p.default != expected_model or get_args(p.annotation) != (expected_model, fallback_model):
             errors.append(f"{fn.__name__}.model допускает/по умолчанию не {expected_model!r}: default={p.default!r}, ann={p.annotation!r}")
 
-    with tempfile.TemporaryDirectory() as tmpdir:
+    with tempfile.TemporaryDirectory() as tmpdir, patch.object(antigravity_client, "LANG_SERVER_EXE", sys.executable):
         tmp = Path(tmpdir)
         conv_ok = "conv-hydrogen-ok"
         t_ok = tmp / "brain" / conv_ok / ".system_generated" / "logs" / "transcript.jsonl"
@@ -2970,7 +2975,7 @@ def check_no_secrets_in_git() -> list[str]:
     import re
 
     errors: list[str] = []
-    if not (BRIDGE_ROOT / ".git").is_dir():
+    if not (BRIDGE_ROOT / ".git").exists():
         return [f"{BRIDGE_ROOT} не git-репозиторий"]
     try:
         tracked = subprocess.run(
@@ -3159,7 +3164,7 @@ def check_free_tier_accounts() -> list[str]:
 
 
 _SETUP_SANDBOX_FILES = ("CLAUDE_JSON", "ANTIGRAVITY_MCP_CONFIG", "HERMES_CONFIG", "STARTUP_VBS", "DESKTOP_HUB_BAT", "DESKTOP_SHOW_BAT",
-                        "OWNER_GEMINI_MD", "JIO_GEMINI_MD", "AGENTS_MD")
+                        "OWNER_GEMINI_MD", "JIO_GEMINI_MD", "AGENTS_MD", "PYTHON_PATH_FILE")
 
 
 def _setup_sandbox_child() -> None:
@@ -3191,7 +3196,7 @@ def _setup_sandbox_child() -> None:
     c.STARTUP_VBS.write_text("old", encoding="utf-8")
 
     before = {f.point for f in bs.doctor(verbose=False)}
-    want = {"claude_mcp", "antigravity_mcp", "hermes_mcp", "gemini_md", "agent_tables", "startup_vbs", "desktop_bat",
+    want = {"claude_mcp", "antigravity_mcp", "hermes_mcp", "gemini_md", "agent_tables", "python_path", "startup_vbs", "desktop_bat",
             "stale_paths"}
     assert want <= before, f"доктор не заметил: {sorted(want - before)}"
     dry = bs.install(dry_run=True, verbose=False)
@@ -3240,6 +3245,104 @@ def check_bridge_setup_sandbox() -> list[str]:
         return [f"bridge_setup в песочнице: {(res.stderr or res.stdout).strip()[-800:]}"]
     print("[PASS] bridge_setup: доктор ловит порчу всех точек, install чинит и не трогает чужое")
     return []
+
+
+def check_onboarding_and_rights() -> list[str]:
+    """Установка на чужом ПК: ответы человека → правила, отказы по ним, вторая копия не трогает первую, сайты не пишут службе."""
+    from unittest.mock import patch
+
+    import bridge_config as c
+    import bridge_control as bc
+    import bridge_onboard as ob
+    import bridge_setup as bs
+    import hub
+    import pc_bridge_service as svc
+
+    errors: list[str] = []
+    base = json.loads((HUB_DIR / "rules.json").read_text(encoding="utf-8"))
+    found = {"agents": {a: "x" for a in ob.SENDERS + ob.WORKERS}, "antigravity_second_user": False,
+             "python": {"path": "py.exe"}, "desktop_dir": "D"}
+
+    def ok(sender, target, rules, depth=1) -> bool:
+        try:
+            hub.check_route(sender, target, depth, rules)
+            return True
+        except hub.HubError:
+            return False
+
+    def expect(name, ans, table: dict, local_has=()):
+        local, rules = ob.build(ans, found, base)
+        for (s, t), want in table.items():
+            if ok(s, t, rules) is not want:
+                errors.append(f"{name}: {s} → {t}, ожидалось {want}")
+        for point in local_has:
+            if point not in local["INSTALL_SKIP"]:
+                errors.append(f"{name}: установка не пропускает {point}")
+        hub.who_writes_whom_table(rules)
+        return local, rules
+
+    trio = ["claude", "hermes", "deepseek"]
+    with patch.object(hub.owner("_count_recent"), "_count_recent", return_value=0):
+        expect("только Claude", {"agents": trio}, {
+            ("claude", "hermes"): True, ("owner", "hermes"): True, ("hermes", "deepseek"): False, ("hermes", "claude"): False,
+            ("claude", "argon"): False, ("claude", "antigravity"): False}, ("antigravity_mcp", "gemini_md", "claude:gemini_desktop"))
+        expect("все", {"agents": trio + ["argon"], "rights": "everyone"}, {
+            ("hermes", "deepseek"): True, ("hermes", "argon"): True, ("argon", "hermes"): False, ("hermes", "claude"): False})
+        _l, rules = expect("по списку", {"agents": trio, "rights": "custom", "custom_rights": {"claude": ["hermes"], "hermes": []},
+                                         "claude_inbound": ["hermes"], "max_depth": 1}, {
+            ("claude", "hermes"): True, ("claude", "deepseek"): False, ("hermes", "claude"): True, ("deepseek", "claude"): False})
+        if ok("hermes", "claude", rules, depth=2):
+            errors.append("max_depth из ответов не действует")
+        local, _r = ob.build({"agents": ["claude", "antigravity"], "antigravity_shared": True}, found, base)
+        if not local["ANTIGRAVITY_SHARED"]:
+            errors.append("единственный Antigravity должен работать в общем режиме")
+        if ok("hermes", "claude", base):
+            errors.append("без open_inbound писать Claude Code нельзя")
+    for bad in ({"agents": []}, {"agents": ["kimi"]}, {"agents": trio, "max_depth": 0}, {"agents": trio, "rights": "all"},
+                {"agents": trio, "rights": "custom", "custom_rights": {"hermes": ["flow"]}},
+                {"agents": trio + ["flow"], "rights": "custom", "custom_rights": {"flow": ["hermes"]}},
+                {"agents": trio, "claude_inbound": ["argon"]}):
+        try:
+            ob.build(bad, found, base)
+            errors.append(f"ответы должны быть отклонены: {bad}")
+        except ob.AnswerError:
+            pass
+    ids = [q["id"] for q in ob.questions({**found, "agents": {**found["agents"], "antigravity": "x"}})]
+    if not {"agents", "rights", "custom_rights", "claude_inbound", "antigravity_shared", "google_account"} <= set(ids):
+        errors.append(f"вопросы установки неполные: {ids}")
+
+    root = str(c.BRIDGE_ROOT)
+    for cmd, want in ((f'"C:\\Py 3\\python.exe" "{root}\\agent_hub\\hub_mcp.py"', "hub_mcp.py"), ("python hub_mcp.py", "hub_mcp.py"),
+                      (f"C:\\Py\\python.exe {root}\\agent_hub\\hub_mcp.py", "hub_mcp.py"),
+                      ('"C:\\Py\\python.exe" "D:\\other copy\\agent_hub\\hub_mcp.py"', None)):
+        if bc.script_of(bc.Proc(1, 0, "python.exe", 0, cmd)) != want:
+            errors.append(f"script_of: {cmd}")
+
+    with tempfile.TemporaryDirectory() as tmp:
+        other = Path(tmp, "other", "agent_hub")
+        other.mkdir(parents=True)
+        (other / "hub_mcp.py").write_text("", encoding="utf-8")
+        conf = Path(tmp, "mcp.json")
+        none = Path(tmp, "none")
+        with patch.object(c, "ANTIGRAVITY_MCP_CONFIG", conf), patch.object(c, "CLAUDE_JSON", none), \
+             patch.object(c, "HERMES_CONFIG", none), patch.object(c, "STARTUP_VBS", none):
+            for script, want in ((other / "hub_mcp.py", 1), (other / "gone.py", 0), (HUB_DIR / "hub_mcp.py", 0)):
+                conf.write_text(json.dumps({"mcpServers": {"a": {"args": [str(script)]}}}, ensure_ascii=False), encoding="utf-8")
+                if len(bs.foreign_copies()) != want:
+                    errors.append(f"foreign_copies: {script.name} — {bs.foreign_copies()}")
+            conf.write_text("", encoding="utf-8")
+            if bs._load_json(conf) != {}:
+                errors.append("пустой mcp_config.json должен читаться как {}")
+
+    for headers, want in (({}, True), ({"Host": "127.0.0.1:8767"}, True), ({"Origin": "https://evil.example"}, False),
+                          ({"Origin": "null"}, False), ({"Host": "evil.example:8767"}, False),
+                          ({"Sec-Fetch-Site": "cross-site", "Host": "127.0.0.1:8767"}, False),
+                          ({"Origin": "http://127.0.0.1:8767", "Host": "127.0.0.1:8767"}, True)):
+        if svc.local_request(headers) is not want:
+            errors.append(f"local_request({headers}) ≠ {want}")
+    if not errors:
+        print("[PASS] установка на чужом ПК: вопросы, права, защита второй копии, запросы с сайтов")
+    return errors
 
 
 def check_bridge_setup_doctor() -> list[str]:
@@ -4234,7 +4337,7 @@ FAST_CHECKS = (
     "check_py_compile", "check_hub_rules_and_routing", "check_clients_and_mcp_signatures",
     "check_antigravity_hydrogen_xhigh", "check_dom_bridges", "check_argon_failover_and_questions",
     "check_bridge_tab_models_cooldown_recursion", "check_free_tier_accounts", "check_no_secrets_in_git",
-    "check_no_hardcoded_paths", "check_jio_idle_rule", "check_bridge_setup_sandbox",
+    "check_no_hardcoded_paths", "check_jio_idle_rule", "check_bridge_setup_sandbox", "check_onboarding_and_rights",
     "check_bridge_runtime_and_control", "check_journal_chain_retention_alerts", "check_agent_registry_plugin",
     "check_reliability_failures_restart_orphans",
     "check_security_store_and_routing", "check_google_ui_december_2026",
@@ -4270,7 +4373,12 @@ def main(argv: list[str] | None = None) -> int:
     if ungrouped:
         all_errors.append(f"проверки без группы (добавьте в FAST_CHECKS или LIVE_CHECKS): {ungrouped}")
     for name in names:
-        res = globals()[name]()
+        try:
+            res = globals()[name]()
+        except Exception as exc:  # noqa: BLE001  упавшая проверка не должна скрывать результаты остальных
+            import traceback
+            where = traceback.extract_tb(exc.__traceback__)[-1]
+            res = [f"{name}: {type(exc).__name__}: {exc} ({Path(where.filename).name}:{where.lineno})"]
         if isinstance(res, tuple):
             errs, warns = res
             all_errors.extend(errs)

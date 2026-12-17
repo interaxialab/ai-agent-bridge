@@ -38,7 +38,7 @@ MCP_SCRIPTS = {
     "gemini_desktop_mcp.py": "gemini_desktop",
 }
 SERVICE_SCRIPT = "pc_bridge_service.py"
-JIO_MARK = "Antigravity_Jio_Bin"
+JIO_MARK = cfg.JIO_MARK
 
 
 @dataclass
@@ -93,7 +93,16 @@ def script_of(p: Proc) -> Optional[str]:
     if not p.name.lower().startswith("python"):
         return None
     m = re.search(r"([\w]+\.py)", p.cmd or "")
-    return m.group(1) if m else None
+    return m.group(1) if m and not _other_copy(p.cmd) else None
+
+
+def _other_copy(cmd: str) -> bool:
+    """Процесс другой копии мостов на этом же ПК: чужие не показываем и не останавливаем."""
+    m = re.search(r"([A-Za-z]:[\\/][^\"<>|*?]*[\\/])(?:agent_hub|claude_bridge|gemini_bridge)[\\/]\w+\.py", cmd or "")
+    if not m:
+        return False
+    root = re.sub(r".*\.exe\s+", "", m.group(1), flags=re.I)  # «python.exe C:\…» без кавычек
+    return os.path.normcase(os.path.normpath(root)) != os.path.normcase(str(cfg.BRIDGE_ROOT))
 
 
 def owner_of(p: Proc, by_pid: dict) -> str:
@@ -160,6 +169,8 @@ def build_report(procs: Optional[list[Proc]] = None, with_doctor: bool = True, w
     if not svc and not http:
         verdict = rt.previous_run_verdict(rt.read_heartbeat()) or "пульса нет"
         rep.add("Служба pc_bridge_service", "fail", f"не запущена ({verdict}). Запуск: bridge.ps1 start")
+    elif http and not svc:
+        rep.add("Служба pc_bridge_service", "warn", f"на порту {cfg.PC_BRIDGE_PORT} отвечает не эта копия мостов")
     elif len(svc) > 1:
         rep.add("Служба pc_bridge_service", "fail", f"запущено {len(svc)} копий: PID {[p.pid for p in svc]}")
     else:
@@ -265,6 +276,10 @@ def _kill(pid: int) -> None:
 
 def start_service(log=print) -> bool:
     if service_http():
+        if not any(script_of(p) == SERVICE_SCRIPT for p in list_processes()):
+            log(f"Порт {cfg.PC_BRIDGE_PORT} занят другой копией мостов. Чтобы запустить и эту, задайте в bridge_local.json "
+                "другой PC_BRIDGE_PORT.")
+            return False
         log("Служба уже работает.")
         return True
     subprocess.Popen(["wscript.exe", str(cfg.HUB_DIR / "run_pc_bridge.vbs")], creationflags=CREATE_NO_WINDOW)
@@ -310,7 +325,7 @@ def restart(dry_run: bool = False, service_only: bool = False, force: bool = Fal
 
     by_pid = {p.pid: p for p in procs}
     stale = [p for p in procs if script_of(p) in MCP_SCRIPTS and rt.is_stale(p.created, code_mtime)]
-    jio_stale = [p for p in stale if owner_of(p, by_pid) == "Antigravity Jio"]
+    jio_stale = [] if cfg.ANTIGRAVITY_SHARED else [p for p in stale if owner_of(p, by_pid) == "Antigravity Jio"]
     for p in stale:
         if p in jio_stale:
             continue
