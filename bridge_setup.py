@@ -407,6 +407,7 @@ def precommit_hook_text() -> str:
             "# Быстрые проверки мостов перед коммитом. Пропустить один раз: git commit --no-verify.\n"
             'root="$(git rev-parse --show-toplevel)"\n'
             'log="$root/agent_hub/state/precommit_last.txt"\n'
+            'mkdir -p "$root/agent_hub/state"\n'
             f'PYTHONIOENCODING=utf-8 "{py}" "$root/agent_hub/bridge_audit_tests.py" --fast > "$log" 2>&1\n'
             'rc=$?\n'
             'if [ $rc -ne 0 ]; then grep -E "^\\[FAIL\\]|BRIDGE_AUDIT" "$log" | head -20; '
