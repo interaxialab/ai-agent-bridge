@@ -1,0 +1,33 @@
+# ai-agent-bridge — мосты и инструменты ИИ-агентов на этом ПК.
+# В git только код и тексты. Журналы, переписка агентов, состояние и секреты — не в репозитории.
+
+# Служебное и состояние мостов
+__pycache__/
+*.pyc
+*.bak*
+*.log
+*.tmp
+agent_hub/log/
+agent_hub/messages/
+agent_hub/messages_test_archive/
+agent_hub/state/
+agent_hub/locks/
+agent_hub/active/
+agent_hub/work/
+agent_hub/icons/
+agent_hub/archive/
+
+# Секреты — никогда
+.env
+.env.*
+*cookies*.json
+*cookies*.txt
+*token*.json
+*token*.pickle
+*token*.txt
+*session*.json
+client_secret*
+credentials*.json
+api_keys*
+secrets*
+bridge_local.json

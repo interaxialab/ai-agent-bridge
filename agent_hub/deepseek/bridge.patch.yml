@@ -1,0 +1,12 @@
+# Слой моста agent_hub для `dsh headless`: та же модель, что в десктопе DeepSeek Harness.
+# Ключ не хранится здесь: берётся из хранилища ключей dsh по ссылке GOOGLE_API_KEY.
+- id: llm-pi-ai
+  config:
+    providers:
+      google:
+        apiKeyEnv: GOOGLE_API_KEY
+- id: agent-default-model
+  name: "@deepseek-ai/dsh-agent-default-model"
+  config:
+    provider: google
+    model: gemini-3.5-flash-lite

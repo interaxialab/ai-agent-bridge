@@ -1,0 +1,704 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Хаб агентов</title>
+<style>
+:root{
+  --bg:#f5f6fb; --panel:#ffffff; --panel2:#f0f2f8; --line:#e2e5ef; --text:#171a26; --muted:#646b80;
+  --accent:#5b5bf0; --accent-soft:#ececff; --ok:#12a150; --ok-soft:#e3f6ea; --warn:#c77700; --warn-soft:#fff2dc;
+  --bad:#d23a3a; --bad-soft:#fde8e8; --shadow:0 1px 2px rgba(20,24,40,.06),0 6px 20px rgba(20,24,40,.06);
+  --r:14px;
+}
+@media (prefers-color-scheme:dark){:root{
+  --bg:#0e1017; --panel:#161925; --panel2:#1d2131; --line:#2a2f43; --text:#e9ebf3; --muted:#9097ad;
+  --accent:#8c8cff; --accent-soft:#25264a; --ok:#3ccf7c; --ok-soft:#163323; --warn:#f0a73a; --warn-soft:#3a2b12;
+  --bad:#ff6b6b; --bad-soft:#3d1a1d; --shadow:0 1px 2px rgba(0,0,0,.3),0 8px 24px rgba(0,0,0,.25);
+}}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 "Inter","Segoe UI",system-ui,sans-serif}
+button,input,select,textarea{font:inherit;color:inherit}
+.app{display:grid;grid-template-columns:232px 1fr;min-height:100vh}
+nav{background:var(--panel);border-right:1px solid var(--line);padding:20px 14px;position:sticky;top:0;height:100vh;display:flex;flex-direction:column;gap:4px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:700;font-size:16px;padding:4px 10px 18px}
+.brand .logo{width:30px;height:30px;border-radius:9px;background:linear-gradient(135deg,var(--accent),#c35cf0);display:grid;place-items:center;color:#fff}
+nav a{display:flex;align-items:center;gap:10px;padding:9px 12px;border-radius:10px;color:var(--muted);text-decoration:none;cursor:pointer;font-weight:500}
+nav a:hover{background:var(--panel2);color:var(--text)}
+nav a.on{background:var(--accent-soft);color:var(--accent)}
+nav a svg{width:18px;height:18px;flex:none}
+nav .foot{margin-top:auto;font-size:12px;color:var(--muted);padding:10px 12px}
+main{padding:26px 32px 60px;max-width:1280px;width:100%}
+h1{font-size:22px;margin:0 0 4px}
+.sub{color:var(--muted);margin:0 0 22px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:16px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--shadow);padding:18px}
+.agent-head{display:flex;gap:12px;align-items:center;margin-bottom:12px}
+.ava{width:42px;height:42px;border-radius:12px;display:grid;place-items:center;color:#fff;font-weight:700;font-size:17px;flex:none}
+.agent-head h3{margin:0;font-size:16px}
+.agent-head .kind{color:var(--muted);font-size:12.5px}
+.status{display:flex;align-items:center;gap:7px;font-size:12.5px;color:var(--muted);margin-bottom:12px}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--muted);flex:none}
+.dot.on{background:var(--ok);box-shadow:0 0 0 3px var(--ok-soft)}
+.dot.off{background:var(--warn);box-shadow:0 0 0 3px var(--warn-soft)}
+.models{display:flex;flex-direction:column;gap:8px;margin-bottom:12px}
+.model{background:var(--panel2);border-radius:10px;padding:9px 11px}
+.model .row{display:flex;justify-content:space-between;gap:8px;align-items:center}
+.model .name{font-weight:600;font-size:13px;word-break:break-all}
+.model .n{font-size:12px;color:var(--muted);white-space:nowrap}
+.bar{height:5px;border-radius:5px;background:var(--line);margin-top:7px;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--accent);border-radius:5px}
+.bar i.hi{background:var(--warn)} .bar i.full{background:var(--bad)}
+.pill{display:inline-flex;align-items:center;gap:5px;font-size:12px;padding:2px 9px;border-radius:99px;background:var(--panel2);color:var(--muted);white-space:nowrap}
+.pill.ok{background:var(--ok-soft);color:var(--ok)} .pill.warn{background:var(--warn-soft);color:var(--warn)} .pill.bad{background:var(--bad-soft);color:var(--bad)} .pill.acc{background:var(--accent-soft);color:var(--accent)}
+.stats{display:flex;gap:16px;font-size:12.5px;color:var(--muted);margin-bottom:12px;flex-wrap:wrap}
+.stats b{color:var(--text);font-weight:600}
+.err{font-size:12px;color:var(--bad);background:var(--bad-soft);border-radius:8px;padding:7px 9px;margin-bottom:12px;max-height:64px;overflow:hidden;word-break:break-word}
+.actions{display:flex;gap:8px;flex-wrap:wrap}
+.btn{border:1px solid var(--line);background:var(--panel);border-radius:10px;padding:8px 14px;cursor:pointer;font-weight:500;min-height:36px}
+.btn:hover{border-color:var(--accent);color:var(--accent)}
+.btn.pri{background:var(--accent);border-color:var(--accent);color:#fff}
+.btn.pri:hover{filter:brightness(1.08);color:#fff}
+.btn.sm{padding:4px 10px;min-height:28px;font-size:12.5px}
+.btn.ghost{border-color:transparent;background:transparent}
+.btn.danger:hover{border-color:var(--bad);color:var(--bad)}
+.btn:disabled{opacity:.5;cursor:default}
+label.f{display:block;font-size:12.5px;color:var(--muted);margin:0 0 6px;font-weight:500}
+input[type=text],input[type=number],input[type=password],select,textarea{width:100%;background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:9px 11px;outline:none}
+input:focus,select:focus,textarea:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+textarea{min-height:130px;resize:vertical}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.seg{display:inline-flex;background:var(--panel2);border-radius:11px;padding:3px;gap:3px;margin-bottom:16px}
+.seg button{border:0;background:transparent;padding:7px 14px;border-radius:9px;cursor:pointer;color:var(--muted);font-weight:500}
+.seg button.on{background:var(--panel);color:var(--text);box-shadow:var(--shadow)}
+.chips{display:flex;gap:8px;flex-wrap:wrap}
+.chip{display:flex;align-items:center;gap:8px;padding:7px 12px;border-radius:11px;border:1px solid var(--line);background:var(--panel);cursor:pointer;font-weight:500}
+.chip .ava{width:22px;height:22px;border-radius:7px;font-size:11px}
+.chip.on{border-color:var(--accent);background:var(--accent-soft);color:var(--accent)}
+.steps{display:flex;flex-direction:column;gap:10px}
+.step{display:grid;grid-template-columns:28px 190px 1fr auto;gap:10px;align-items:start}
+.step .num{width:28px;height:28px;border-radius:50%;background:var(--accent-soft);color:var(--accent);display:grid;place-items:center;font-weight:700;font-size:13px;margin-top:5px}
+.step textarea{min-height:40px;height:40px}
+.flowline{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:13px;color:var(--muted)}
+.flowline .arrow{opacity:.6}
+.job{border:1px solid var(--line);border-radius:var(--r);background:var(--panel);margin-top:14px;overflow:hidden}
+.job-h{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:12px 16px;background:var(--panel2)}
+.job-h .t{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.res{padding:12px 16px;border-top:1px solid var(--line)}
+.res .who{font-size:12.5px;color:var(--muted);margin-bottom:6px;display:flex;gap:8px;align-items:center}
+.res pre{white-space:pre-wrap;word-break:break-word;margin:0;font:13.5px/1.5 inherit;max-height:420px;overflow:auto}
+.spin{width:14px;height:14px;border:2px solid var(--accent-soft);border-top-color:var(--accent);border-radius:50%;animation:sp 0.9s linear infinite;display:inline-block}
+@keyframes sp{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.spin{animation-duration:3s}}
+table{width:100%;border-collapse:collapse}
+th,td{text-align:left;padding:10px 10px;border-bottom:1px solid var(--line);vertical-align:middle;font-size:13.5px}
+th{font-size:12px;color:var(--muted);font-weight:600}
+.matrix td,.matrix th{text-align:center}
+.matrix td:first-child,.matrix th:first-child{text-align:left}
+.tog{width:34px;height:20px;border-radius:99px;background:var(--line);position:relative;border:0;cursor:pointer;vertical-align:middle}
+.tog::after{content:"";position:absolute;width:16px;height:16px;border-radius:50%;background:#fff;top:2px;left:2px;transition:left .15s}
+.tog.on{background:var(--accent)} .tog.on::after{left:16px}
+.tog:disabled{opacity:.35;cursor:default}
+.log-item{display:grid;grid-template-columns:62px 1fr auto;gap:12px;padding:11px 4px;border-bottom:1px solid var(--line);cursor:pointer;align-items:start}
+.log-item:hover{background:var(--panel2)}
+.log-item .time{color:var(--muted);font-size:12.5px;padding-top:2px}
+.log-item .p{color:var(--muted);font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:720px}
+.modal-bg{position:fixed;inset:0;background:rgba(10,12,20,.5);display:none;align-items:center;justify-content:center;z-index:50;padding:20px}
+.modal-bg.on{display:flex}
+.modal{background:var(--panel);border-radius:18px;max-width:760px;width:100%;max-height:86vh;overflow:auto;padding:22px;box-shadow:0 20px 60px rgba(0,0,0,.35)}
+.modal h2{margin:0 0 14px;font-size:18px}
+.modal pre{white-space:pre-wrap;word-break:break-word;font:13px/1.5 inherit;background:var(--panel2);border-radius:10px;padding:12px}
+.mrow{display:grid;grid-template-columns:150px 1fr auto;gap:8px;margin-bottom:8px}
+.toast{position:fixed;bottom:22px;right:22px;background:var(--text);color:var(--bg);padding:11px 16px;border-radius:12px;box-shadow:var(--shadow);z-index:60;max-width:420px;opacity:0;transform:translateY(8px);transition:.2s;pointer-events:none}
+.toast.on{opacity:1;transform:none}
+.sec{margin-top:28px}
+.sec h2{font-size:16px;margin:0 0 4px}
+.sec p.sub{margin-bottom:14px}
+.empty{color:var(--muted);text-align:center;padding:30px}
+.hint{font-size:12.5px;color:var(--muted);margin-top:8px}
+.tail{font-family:ui-monospace,Consolas,monospace;font-size:12.5px}
+.hide{display:none!important}
+.chatsel{display:flex;gap:8px;align-items:center;margin-top:12px;flex-wrap:wrap}
+.chatsel label{font-size:12.5px;color:var(--muted);font-weight:500}
+.chatsel select{max-width:520px}
+.step .chat{grid-column:2/4;display:grid;grid-template-columns:minmax(160px,260px) 1fr;gap:8px}
+.chatsel .pc{display:grid;grid-template-columns:minmax(160px,260px) minmax(200px,520px);gap:8px;flex:1}
+@media (max-width:860px){.step .chat,.chatsel .pc{grid-template-columns:1fr}}
+.imp{margin-top:14px;border:1px solid var(--accent);border-radius:var(--r);background:var(--accent-soft);padding:14px 16px}
+.imp h3{margin:0 0 8px;font-size:14px;color:var(--accent);display:flex;justify-content:space-between;gap:8px;align-items:center}
+.imp textarea{background:var(--panel);min-height:180px}
+.imp ul{margin:6px 0 0;padding-left:18px}
+.imp .meta{font-size:12.5px;color:var(--muted);margin-top:8px}
+.imp .blk{margin-top:10px;font-size:13.5px}
+.imp .blk b{display:block;font-size:12px;color:var(--muted);font-weight:600;margin-bottom:2px}
+@media (max-width:860px){
+  .app{grid-template-columns:1fr} nav{position:static;height:auto;flex-direction:row;overflow:auto;padding:10px}
+  nav .brand,nav .foot{display:none} nav a{white-space:nowrap} main{padding:18px 16px} .two{grid-template-columns:1fr}
+  .step{grid-template-columns:28px 1fr auto} .step textarea{grid-column:2/4}
+}
+</style>
+</head>
+<body>
+<div class="app">
+<nav>
+  <div class="brand"><div class="logo"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="12" cy="18" r="2.5"/><path d="M8 7.5l3 8M16 7.5l-3 8M8.5 6h7"/></svg></div>Хаб агентов</div>
+  <a data-tab="agents" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg>Агенты</a>
+  <a data-tab="task"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 12h12M12 6l6 6-6 6"/></svg>Задача</a>
+  <a data-tab="links"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 15l6-6M10 6.5l1.5-1.5a4 4 0 015.7 5.7L15.7 12M8.3 12L6.8 13.5a4 4 0 005.7 5.7L14 17.7"/></svg>Связки</a>
+  <a data-tab="keys"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M17 6l3 3M15 8l2 2"/></svg>Ключи</a>
+  <a data-tab="status"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>Состояние</a>
+  <a data-tab="log"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h10"/></svg>Журнал</a>
+  <a data-tab="settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg>Настройки</a>
+  <div class="foot">Только на этом компьютере.<br>Claude Code писать нельзя.</div>
+</nav>
+<main>
+  <!-- АГЕНТЫ -->
+  <section id="tab-agents">
+    <h1>Агенты</h1>
+    <p class="sub" id="agents-sub">Кто на связи, какие модели и сколько запросов сегодня.</p>
+    <div class="grid" id="agents"></div>
+  </section>
+
+  <!-- ЗАДАЧА -->
+  <section id="tab-task" class="hide">
+    <h1>Задача</h1>
+    <p class="sub">Отправьте задачу одному агенту или связке: каждый следующий получает результат предыдущего.</p>
+    <div class="card">
+      <div class="seg" id="mode"><button data-m="one" class="on">Один агент</button><button data-m="pipe">Связка</button></div>
+      <div id="one-box">
+        <label class="f">Кому</label>
+        <div class="chips" id="one-agents"></div>
+        <div class="chatsel hide" id="one-chat"><label>Проект и чат</label><div class="pc"><select id="one-proj-sel" aria-label="Проект"></select><select id="one-chat-sel" aria-label="Чат"></select></div></div>
+      </div>
+      <div id="pipe-box" class="hide">
+        <div class="two" style="margin-bottom:14px">
+          <div><label class="f">Готовая связка</label><select id="pipe-pick"></select></div>
+          <div style="display:flex;align-items:flex-end;gap:8px"><button class="btn" id="pipe-save">Сохранить как связку</button></div>
+        </div>
+        <div class="steps" id="pipe-steps"></div>
+        <button class="btn sm" id="pipe-add" style="margin-top:10px">+ шаг</button>
+      </div>
+      <div style="margin-top:16px"><label class="f">Задача</label><textarea id="task-text" placeholder="Что нужно сделать…"></textarea></div>
+      <div id="imp-box"></div>
+      <div class="two hide" id="flow-opts" style="margin-top:12px">
+        <div><label class="f">Формат видео</label><select id="flow-ar"><option value="9:16">Вертикальное 9:16</option><option value="16:9">Горизонтальное 16:9</option></select></div>
+        <div><label class="f">Имя файла (необязательно)</label><input type="text" id="flow-name" placeholder="scene_01.mp4"></div>
+      </div>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-top:16px;gap:12px;flex-wrap:wrap">
+        <div class="flowline" id="route-preview"></div>
+        <div class="actions">
+          <select id="imp-engine" style="width:auto" title="Чем улучшать"><option value="">Улучшить: авто</option><option value="argon">Улучшить: Argon</option></select>
+          <button class="btn" id="improve">Улучшить промт</button>
+          <button class="btn pri" id="send">Отправить</button>
+        </div>
+      </div>
+    </div>
+    <div id="jobs"></div>
+  </section>
+
+  <!-- СВЯЗКИ -->
+  <section id="tab-links" class="hide">
+    <h1>Связки</h1>
+    <p class="sub">Готовые цепочки, кто кому может писать сам и кто подменяет агента, когда у него кончился лимит.</p>
+    <div class="card">
+      <h2 style="font-size:16px;margin:0 0 4px">Готовые связки</h2>
+      <p class="sub" style="margin-bottom:12px">Запускаются из раздела «Задача».</p>
+      <div id="pipes-list"></div>
+    </div>
+    <div class="sec card">
+      <h2>Кто кому может писать</h2>
+      <p class="sub">Строка — отправитель, столбец — получатель. Argon и Flow только исполняют. Писать Claude Code не может никто.</p>
+      <div style="overflow:auto"><table class="matrix" id="matrix"></table></div>
+    </div>
+    <div class="sec card">
+      <h2>Подмена при исчерпании лимита</h2>
+      <p class="sub">Если у агента кончился лимит на всех его моделях, задачу берёт следующий по порядку.</p>
+      <div id="fallbacks"></div>
+    </div>
+  </section>
+
+  <!-- КЛЮЧИ -->
+  <section id="tab-keys" class="hide">
+    <h1>Ключи API</h1>
+    <p class="sub" id="keys-sub"></p>
+    <div class="card">
+      <h2 style="font-size:16px;margin:0 0 12px">Добавить ключ</h2>
+      <div class="two">
+        <div><label class="f">Для кого (hermes, deepseek или имя бота)</label><input type="text" id="k-purpose" list="purposes" placeholder="hermes"></div>
+        <div><label class="f">Провайдер</label><select id="k-provider"><option value="google">Google AI Studio</option><option value="deepseek">DeepSeek</option></select></div>
+        <div><label class="f">Ключ</label><input type="password" id="k-key" autocomplete="off" placeholder="вставьте ключ"></div>
+        <div><label class="f">Заметка</label><input type="text" id="k-note" placeholder="например: аккаунт школы"></div>
+      </div>
+      <datalist id="purposes"><option value="hermes"><option value="deepseek"><option value="hub"></datalist>
+      <div style="display:flex;gap:14px;align-items:center;margin-top:14px;flex-wrap:wrap">
+        <label style="display:flex;gap:8px;align-items:center;cursor:pointer"><input type="checkbox" id="k-paid"> платный (запасной)</label>
+        <button class="btn pri" id="k-add">Добавить</button>
+      </div>
+      <p class="hint">Ключ уходит прямо в файл на этом компьютере и целиком больше не показывается.</p>
+    </div>
+    <div class="sec card">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:6px">
+        <h2 style="margin:0">Сохранённые</h2>
+        <button class="btn sm" id="k-hermes">Поставить ключ hermes в Hermes</button>
+      </div>
+      <div style="overflow:auto"><table id="keys-table"></table></div>
+    </div>
+  </section>
+
+  <!-- ЖУРНАЛ -->
+  <section id="tab-status" class="hide">
+    <h1>Состояние</h1>
+    <p class="sub" id="status-sub">Служба, MCP-серверы, Jio, Hermes, Chrome и подключения — то же, что bridge.ps1 status.</p>
+    <div class="card">
+      <div class="actions" style="margin-bottom:10px"><button class="btn" id="status-refresh">Обновить</button></div>
+      <div id="status-rows"><div class="empty">Нажмите «Обновить» — проверка занимает около 10 секунд.</div></div>
+    </div>
+  </section>
+
+  <section id="tab-log" class="hide">
+    <h1>Журнал</h1>
+    <p class="sub">Все задачи за 3 дня. Нажмите, чтобы открыть полностью.</p>
+    <div class="card">
+      <div class="chips" id="log-filter" style="margin-bottom:10px"></div>
+      <div id="log"></div>
+    </div>
+  </section>
+
+  <!-- НАСТРОЙКИ -->
+  <section id="tab-settings" class="hide">
+    <h1>Настройки</h1>
+    <p class="sub">Пределы моста и аккаунты Google для Argon и Flow.</p>
+    <div class="card">
+      <div class="two">
+        <div><label class="f">Сообщений в час от одного агента</label><input type="number" id="s-hour" min="1"></div>
+        <div><label class="f">Длина цепочки пересылок</label><input type="number" id="s-depth" min="1" max="6"></div>
+        <div><label class="f">Пауза после лимита, если провайдер не назвал срок (мин)</label><input type="number" id="s-cd" min="1"></div>
+        <div><label class="f">Дневной лимит моделей (для полоски), модель=число через запятую</label><input type="text" id="s-limits"></div>
+      </div>
+      <button class="btn pri" id="s-save" style="margin-top:14px">Сохранить</button>
+    </div>
+    <div class="sec card">
+      <h2>Улучшатель промтов</h2>
+      <p class="sub" id="imp-sub"></p>
+      <div class="two">
+        <div><label class="f">Чем улучшать по умолчанию</label><select id="s-imp-engine"><option value="auto">Ключ Gemini «hub», запасные — Hermes и DeepSeek</option><option value="argon">Argon (медленнее, умнее)</option></select></div>
+        <div><label class="f">Модель Gemini для ключа «hub»</label><input type="text" id="s-imp-model"></div>
+      </div>
+      <button class="btn" id="s-imp-save" style="margin-top:14px">Сохранить</button>
+    </div>
+    <div class="sec card">
+      <h2>Аккаунт Google для Argon / Neon</h2>
+      <p class="sub">Нажмите «Определить аккаунты» — хаб обновит список профилей из C:\ArgonGeminiData. Первыми в очереди идут аккаунты с подпиской Pro, затем — без подписки (бесплатные лимиты). Отключённые профили пропускаются.</p>
+      <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+        <select id="s-argon" style="max-width:300px"></select>
+        <button class="btn" id="s-argon-save">Применить</button>
+        <button class="btn" id="s-argon-detect">Определить аккаунты</button>
+      </div>
+      <div id="s-argon-subs" class="chips" style="margin-top:12px"></div>
+    </div>
+    <div class="sec card">
+      <h2>Аккаунт Google для Flow</h2>
+      <p class="sub">Flow работает в Chrome (C:\FlowStudioData, порт 9223). Первыми идут профили с подпиской, затем — профили без подписки (бесплатные лимиты).</p>
+      <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+        <select id="s-flow-acc" style="max-width:300px"></select>
+        <button class="btn" id="s-flow-save">Применить</button>
+        <button class="btn" id="s-flow">Открыть окно Flow</button>
+        <button class="btn" id="s-desktop">Показать окна агентов</button>
+        <button class="btn" id="s-flow-detect">Определить профили Flow</button>
+      </div>
+      <div id="s-flow-subs" class="chips" style="margin-top:12px"></div>
+    </div>
+  </section>
+</main>
+</div>
+
+<div class="modal-bg" id="modal"><div class="modal" id="modal-body"></div></div>
+<div class="toast" id="toast"></div>
+
+<script>
+const T = new URLSearchParams(location.search).get('t') || '';
+let S = null, LOG = [], mode = 'one', oneSel = null, logFilter = '';
+let pipeSteps = [{agent:'hermes',instruction:''},{agent:'argon',instruction:''}];
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let ORDER = ['deepseek','hermes','antigravity','argon','flow'];  // уточняется по /api/state (реестр агентов)
+
+async function api(path, body){
+  const r = await fetch(path, body === undefined ? {headers:{'X-Hub-Token':T}} :
+    {method:'POST', headers:{'X-Hub-Token':T,'Content-Type':'application/json'}, body:JSON.stringify(body)});
+  if(r.status===403){ stale(); throw new Error('Хаб перезапущен — откройте его заново ярлыком «Хаб агентов»') }
+  const j = await r.json().catch(()=>({error:'Нет ответа'}));
+  if(!r.ok) throw new Error(j.error || r.status);
+  return j;
+}
+let TIMERS=[], STALE=false;
+function stale(){ if(STALE) return; STALE=true; TIMERS.forEach(clearInterval);
+  const d=document.createElement('div'); d.className='card'; d.style.cssText='position:fixed;top:16px;left:50%;transform:translateX(-50%);z-index:70;border-color:var(--warn)';
+  d.textContent='Хаб перезапущен, эта вкладка устарела. Откройте хаб заново ярлыком «Хаб агентов» на рабочем столе.'; document.body.appendChild(d) }
+function toast(msg){ const t=$('#toast'); t.textContent=msg; t.classList.add('on'); clearTimeout(t._h); t._h=setTimeout(()=>t.classList.remove('on'),3500); }
+function A(id){ return S.agents.find(a=>a.id===id) }
+function ava(id, size){ const a=A(id)||{color:'#888',title:id}; return `<span class="ava" style="background:${a.color}${size?`;width:${size}px;height:${size}px`:''}">${esc(a.title[0])}</span>` }
+function name(id){ return (A(id)||{}).title || ({owner:'владелец',claude:'Claude Code'})[id] || id }
+function hm(ts){ const d=new Date(ts*1000); return d.toLocaleTimeString('ru',{hour:'2-digit',minute:'2-digit'}) }
+function untilText(ts){ const m=Math.max(1,Math.round((ts-Date.now()/1000)/60)); return `пауза до ${hm(ts)} · ещё ${m>=60?Math.floor(m/60)+' ч '+(m%60)+' мин':m+' мин'}` }
+
+// ---------- навигация
+document.querySelectorAll('nav a').forEach(a=>a.onclick=()=>show(a.dataset.tab));
+function show(tab){
+  document.querySelectorAll('nav a').forEach(x=>x.classList.toggle('on',x.dataset.tab===tab));
+  document.querySelectorAll('main > section').forEach(s=>s.classList.toggle('hide',s.id!=='tab-'+tab));
+  if(tab==='log') loadLog();
+  if(tab==='status') loadStatus();
+  try{ localStorage.setItem('hub-tab',tab) }catch(e){}
+}
+
+// ---------- агенты
+function renderAgents(){
+  const on = S.agents.filter(a=>a.online).length;
+  $('#agents-sub').textContent = `На связи ${on} из ${S.agents.length}. Обновляется каждые 10 секунд.`;
+  $('#agents').innerHTML = S.agents.map(a=>{
+    const models = a.models.map(m=>{
+      const lim = m.limit, used = m.used||0, pct = lim? Math.min(100, used/lim*100):0;
+      const cd = m.cooldown_until ? `<div class="row" style="margin-top:6px"><span class="pill warn">${untilText(m.cooldown_until)}</span><button class="btn sm ghost" data-clear="${esc(m.label)}">снять</button></div>`:'';
+      return `<div class="model"><div class="row"><span class="name">${esc(m.model)}</span><span class="n">${lim? `${used} из ${lim} сегодня`: (used? used+' сегодня':'')}</span></div>
+        ${lim?`<div class="bar"><i class="${pct>=100?'full':pct>=75?'hi':''}" style="width:${pct}%"></i></div>`:''}${cd}</div>`;
+    }).join('');
+    const t = a.today, cdA = a.cooldown_until? `<span class="pill warn">${untilText(a.cooldown_until)}</span>`:'';
+    return `<div class="card">
+      <div class="agent-head">${ava(a.id)}<div style="flex:1;min-width:0"><h3>${esc(a.title)}</h3><div class="kind">${esc(a.kind)}</div></div>${cdA}</div>
+      <div class="status"><span class="dot ${a.online?'on':'off'}"></span>${esc(a.detail)}</div>
+      <div class="models">${models}</div>
+      <div class="stats"><span>Сегодня: <b>${t.ok}</b> ок${t.error?`, <b style="color:var(--bad)">${t.error}</b> ошибок`:''}</span>${t.ok+t.error?`<span>в среднем <b>${Math.round(t.seconds/(t.ok+t.error))} с</b></span>`:''}${a.last?`<span>последний ${hm(a.last.ts)}</span>`:''}</div>
+      ${a.last && a.last.status!=='ok' && a.last_error?`<div class="err">${esc(a.last_error)}</div>`:''}
+      <div class="actions"><button class="btn pri sm" data-give="${a.id}">Дать задачу</button>${a.execute_only?'':`<button class="btn sm" data-models="${a.id}">Модели</button>`}${a.can_start?`<button class="btn sm" data-start="${a.id}">Запустить</button>`:''}${a.id==='flow'?`<button class="btn sm" data-flowopen>Открыть окно</button>`:''}</div>
+    </div>`;
+  }).join('');
+  document.querySelectorAll('[data-give]').forEach(b=>b.onclick=()=>{ mode='one'; oneSel=b.dataset.give; renderTask(); show('task'); $('#task-text').focus() });
+  document.querySelectorAll('[data-models]').forEach(b=>b.onclick=()=>openModels(b.dataset.models));
+  document.querySelectorAll('[data-start]').forEach(b=>b.onclick=async()=>{ b.disabled=true; b.innerHTML='<span class="spin"></span>'; try{ const r=await api('/api/argon/start',{}); toast(r.text) }catch(e){ toast(e.message) } refresh() });
+  document.querySelectorAll('[data-flowopen]').forEach(b=>b.onclick=async()=>{ try{ const r=await api('/api/flow/open',{}); toast(r.text) }catch(e){ toast(e.message) } setTimeout(refresh,3000) });
+  document.querySelectorAll('[data-clear]').forEach(b=>b.onclick=async()=>{ await api('/api/cooldown/clear',{label:b.dataset.clear}); toast('Пауза снята'); refresh() });
+}
+
+function openModels(id){
+  const a = A(id), opts = (S.model_options[id]||[]);
+  let chain = a.models.filter(m=>m.provider||m.model!=='по умолчанию агента').map(m=>({provider:m.provider||'',model:m.model}));
+  if(!chain.length) chain=[{provider:'',model:''}];
+  const keyModels = new Set(); (S.keyModels||[]).forEach(x=>keyModels.add(x));
+  const draw = ()=>{
+    $('#modal-body').innerHTML = `<h2>Модели: ${esc(a.title)}</h2>
+      <p class="sub">Сверху — основная. Если у неё кончился лимит, мост берёт следующую, потом — другого агента.</p>
+      ${chain.map((m,i)=>`<div class="mrow"><input type="text" placeholder="провайдер" value="${esc(m.provider)}" data-p="${i}"><input type="text" list="mopts" placeholder="модель" value="${esc(m.model)}" data-m="${i}">
+        <div style="display:flex;gap:4px"><button class="btn sm" data-up="${i}" ${i?'':'disabled'}>↑</button><button class="btn sm danger" data-del="${i}">✕</button></div></div>`).join('')}
+      <datalist id="mopts">${[...opts.map(o=>o.model),...keyModels].filter((v,i,s)=>s.indexOf(v)===i).map(m=>`<option value="${esc(m)}">`).join('')}</datalist>
+      <div class="chips" style="margin:6px 0 14px">${opts.map((o,i)=>`<button class="chip" data-opt="${i}">+ ${esc(o.provider)} · ${esc(o.model)}</button>`).join('')}</div>
+      <p class="hint">Antigravity (Jio): только gemini-4-hydrogen-xhigh. Hermes: провайдер gemini или deepseek. DeepSeek Harness: google. Для deepseek нужен баланс на ключе DeepSeek.</p>
+      <div class="actions" style="justify-content:flex-end;margin-top:14px"><button class="btn" id="m-cancel">Отмена</button><button class="btn pri" id="m-save">Сохранить</button></div>`;
+    const sync=()=>{ document.querySelectorAll('[data-p]').forEach(e=>chain[e.dataset.p].provider=e.value.trim()); document.querySelectorAll('[data-m]').forEach(e=>chain[e.dataset.m].model=e.value.trim()) };
+    document.querySelectorAll('[data-up]').forEach(b=>b.onclick=()=>{sync();const i=+b.dataset.up;[chain[i-1],chain[i]]=[chain[i],chain[i-1]];draw()});
+    document.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>{sync();chain.splice(+b.dataset.del,1);draw()});
+    document.querySelectorAll('[data-opt]').forEach(b=>b.onclick=()=>{sync();const o=opts[+b.dataset.opt];chain=chain.filter(c=>c.model);chain.push({...o});draw()});
+    $('#m-cancel').onclick=closeModal;
+    $('#m-save').onclick=async()=>{ sync(); try{ await api('/api/models',{agent:id,chain}); toast('Модели сохранены'); closeModal(); refresh() }catch(e){ toast(e.message) } };
+  };
+  draw(); $('#modal').classList.add('on');
+}
+function closeModal(){ $('#modal').classList.remove('on') }
+$('#modal').onclick=e=>{ if(e.target.id==='modal') closeModal() };
+document.addEventListener('keydown',e=>{ if(e.key==='Escape') closeModal() });
+
+// ---------- чаты
+const CHAT_AGENTS=['deepseek','hermes','antigravity'], CHATS={};
+async function loadChats(agent, force){
+  if(!CHAT_AGENTS.includes(agent)) return null;
+  if(CHATS[agent] && !force) return CHATS[agent];
+  CHATS[agent]={loading:true,chats:[],last:null};
+  try{ CHATS[agent]=await api('/api/chats?agent='+agent) }catch(e){ CHATS[agent]={chats:[],last:null,error:e.message} }
+  return CHATS[agent];
+}
+function dt(ts){ if(!ts) return ''; const d=new Date(ts*1000), now=new Date();
+  return d.toDateString()===now.toDateString()? d.toLocaleTimeString('ru',{hour:'2-digit',minute:'2-digit'}) : d.toLocaleDateString('ru',{day:'numeric',month:'short'}) }
+function projOf(agent,key){ const c=CHATS[agent]; return c&&c.projects ? c.projects.find(p=>p.key===key) : null }
+function projOptions(agent, sel){
+  const c=CHATS[agent];
+  if(!c||c.loading) return '<option value="*">Все проекты</option>';
+  return `<option value="*" ${sel==='*'?'selected':''}>Все проекты</option>` + (c.projects||[]).map(p=>
+    `<option value="${esc(p.key)}" ${sel===p.key?'selected':''}>${esc(p.name)} · ${p.count}</option>`).join('');
+}
+function chatOptions(agent, sel, proj){
+  const c=CHATS[agent]; proj=proj||'*';
+  if(!c) return '<option value="new">Новый чат</option>';
+  if(c.loading) return '<option value="new">Новый чат (загружаю список…)</option>';
+  const p=proj!=='*'?projOf(agent,proj):null;
+  let o=`<option value="new" ${sel==='new'?'selected':''}>${p?`Новый чат в «${esc(p.name)}»`:'Новый чат'}</option>`;
+  if(c.last && (proj==='*' || (c.chats.find(x=>x.id===c.last.id)||{}).project===proj))
+    o+=`<option value="last" ${sel==='last'?'selected':''}>Продолжить последний из хаба: ${esc(c.last.title.slice(0,50))}</option>`;
+  const list=c.chats.filter(x=>proj==='*'||x.project===proj);
+  if(list.length) o+=`<optgroup label="${p?'Чаты проекта':'Все чаты'}">`+list.map(x=>`<option value="${esc(x.id)}" ${sel===x.id?'selected':''}>${esc(x.title.slice(0,70))} · ${dt(x.ts)}${proj==='*'?' · '+esc(x.project_name):''}${x.where&&x.where!==x.project_name?' · '+esc(x.where):''}</option>`).join('')+'</optgroup>';
+  else if(p) o+='<option disabled>В этом проекте чатов нет</option>';
+  return o;
+}
+function applyProject(step, key){
+  step.project=key; step.chat='new'; step.chat_cwd=null; step.chat_title='';
+  const p=key!=='*'?projOf(step.agent,key):null;
+  step.project_path=p?p.path:''; step.project_id=p?p.project_id:'';
+}
+function applyChat(step, value){
+  step.chat=value; const c=CHATS[step.agent]||{chats:[]}; const x=c.chats.find(y=>y.id===value);
+  step.chat_cwd = x? (x.cwd||null) : null; step.chat_title = x? x.title : '';
+}
+let oneChat='new', oneProj='*';
+
+// ---------- задача
+document.querySelectorAll('#mode button').forEach(b=>b.onclick=()=>{ mode=b.dataset.m; renderTask() });
+function agentSelect(val, attr){ return `<select ${attr}>${ORDER.map(id=>`<option value="${id}" ${id===val?'selected':''}>${esc(name(id))}</option>`).join('')}</select>` }
+function renderTask(){
+  document.querySelectorAll('#mode button').forEach(b=>b.classList.toggle('on',b.dataset.m===mode));
+  $('#one-box').classList.toggle('hide',mode!=='one'); $('#pipe-box').classList.toggle('hide',mode!=='pipe');
+  $('#one-agents').innerHTML = ORDER.map(id=>`<button class="chip ${oneSel===id?'on':''}" data-one="${id}">${ava(id)}${esc(name(id))}</button>`).join('');
+  document.querySelectorAll('[data-one]').forEach(b=>b.onclick=async()=>{ oneSel=b.dataset.one; oneChat='new'; oneProj='*'; renderTask(); if(CHAT_AGENTS.includes(oneSel)){ await loadChats(oneSel); renderTask() } });
+  const oc=CHAT_AGENTS.includes(oneSel);
+  $('#one-chat').classList.toggle('hide',!oc);
+  if(oc){
+    $('#one-proj-sel').innerHTML=projOptions(oneSel,oneProj); $('#one-proj-sel').onchange=e=>{ oneProj=e.target.value; oneChat='new'; renderTask() };
+    $('#one-chat-sel').innerHTML=chatOptions(oneSel,oneChat,oneProj); $('#one-chat-sel').onchange=e=>{ oneChat=e.target.value } }
+  $('#pipe-pick').innerHTML = `<option value="">— своя —</option>` + S.pipelines.map((p,i)=>`<option value="${i}">${esc(p.name)}</option>`).join('');
+  $('#pipe-steps').innerHTML = pipeSteps.map((s,i)=>`<div class="step"><span class="num">${i+1}</span>${agentSelect(s.agent,`data-sa="${i}"`)}
+     <textarea data-si="${i}" placeholder="${i?'Что сделать с результатом шага '+i+' (по умолчанию — проверить и улучшить)':'Указание первому агенту (необязательно)'}">${esc(s.instruction)}</textarea>
+     <button class="btn sm danger" data-sd="${i}" ${pipeSteps.length>1?'':'disabled'}>✕</button>
+     ${CHAT_AGENTS.includes(s.agent)?`<div class="chat"><select data-sp="${i}" aria-label="Проект">${projOptions(s.agent,s.project||'*')}</select><select data-sc="${i}" aria-label="Чат">${chatOptions(s.agent,s.chat||'new',s.project||'*')}</select></div>`:''}</div>`).join('');
+  pipeSteps.forEach(s=>{ if(CHAT_AGENTS.includes(s.agent)&&!CHATS[s.agent]) loadChats(s.agent).then(()=>{ if(!document.activeElement||!document.activeElement.closest('#pipe-steps')) renderTask() }) });
+  document.querySelectorAll('[data-sc]').forEach(e=>e.onchange=()=>applyChat(pipeSteps[+e.dataset.sc], e.value));
+  document.querySelectorAll('[data-sp]').forEach(e=>e.onchange=()=>{ applyProject(pipeSteps[+e.dataset.sp], e.value); renderTask() });
+  document.querySelectorAll('[data-sa]').forEach(e=>e.onchange=()=>{ const s=pipeSteps[e.dataset.sa]; s.agent=e.value; applyProject(s,'*'); renderTask() });
+  document.querySelectorAll('[data-si]').forEach(e=>e.oninput=()=>{ pipeSteps[e.dataset.si].instruction=e.value });
+  document.querySelectorAll('[data-sd]').forEach(b=>b.onclick=()=>{ pipeSteps.splice(+b.dataset.sd,1); renderTask() });
+  $('#pipe-add').disabled = pipeSteps.length>=4;
+  renderPreview();
+}
+function currentSteps(){
+  if(mode==='one'){ if(!oneSel) return []; const s={agent:oneSel,instruction:''}; applyProject(s,oneProj); applyChat(s,oneChat); return [s] }
+  return pipeSteps }
+function renderPreview(){
+  const st=currentSteps();
+  $('#route-preview').innerHTML = st.length? ['владелец',...st.map(s=>name(s.agent))].map(n=>`<span class="pill acc">${esc(n)}</span>`).join('<span class="arrow">→</span>') : 'Выберите агента';
+  $('#flow-opts').classList.toggle('hide', !st.some(s=>s.agent==='flow'));
+}
+$('#pipe-add').onclick=()=>{ pipeSteps.push({agent:'argon',instruction:''}); renderTask() };
+$('#pipe-pick').onchange=e=>{ const p=S.pipelines[+e.target.value]; if(p){ pipeSteps=p.steps.map(s=>({...s})); renderTask(); $('#pipe-pick').value=e.target.value } };
+$('#pipe-save').onclick=async()=>{
+  const nm = prompt('Название связки'); if(!nm) return;
+  const list = S.pipelines.filter(p=>p.name!==nm).concat([{name:nm,steps:pipeSteps}]);
+  try{ await api('/api/pipelines',{pipelines:list}); toast('Связка сохранена'); await refresh(); }catch(e){ toast(e.message) }
+};
+let IMP=null;
+$('#improve').onclick=async()=>{
+  const task=$('#task-text').value.trim(); if(!task) return toast('Сначала напишите задачу');
+  const b=$('#improve'); b.disabled=true; b.innerHTML='<span class="spin"></span> Улучшаю…';
+  try{ IMP=await api('/api/improve',{task,steps:currentSteps(),engine:$('#imp-engine').value}); renderImp() }
+  catch(e){ toast(e.message) } finally{ b.disabled=false; b.textContent='Улучшить промт' }
+};
+function renderImp(){
+  if(!IMP){ $('#imp-box').innerHTML=''; return }
+  const route=currentSteps().map(s=>s.agent).join(','), rec=(IMP.recommended||[]);
+  const other = rec.length && rec.join(',')!==route;
+  $('#imp-box').innerHTML=`<div class="imp"><h3>Улучшенный промт <button class="btn sm ghost" id="imp-close">Закрыть</button></h3>
+    <textarea id="imp-text">${esc(IMP.prompt)}</textarea>
+    ${IMP.advice?`<div class="blk"><b>Совет</b>${esc(IMP.advice)}</div>`:''}
+    ${other?`<div class="blk"><b>Предлагаемый маршрут</b><span class="flowline">${rec.map(a=>`<span class="pill acc">${esc(name(a))}</span>`).join('<span class="arrow">→</span>')}</span> <button class="btn sm" id="imp-route">Взять этот маршрут</button></div>`:''}
+    ${IMP.tools&&IMP.tools.length?`<div class="blk"><b>Инструменты</b><ul>${IMP.tools.map(t=>`<li>${esc(t)}</li>`).join('')}</ul></div>`:''}
+    ${IMP.questions&&IMP.questions.length?`<div class="blk"><b>Стоит уточнить</b><ul>${IMP.questions.map(t=>`<li>${esc(t)}</li>`).join('')}</ul></div>`:''}
+    <div class="actions" style="margin-top:12px"><button class="btn pri" id="imp-use">Заменить задачу на этот промт</button></div>
+    <div class="meta">Сделал: ${esc(IMP.by)} за ${IMP.seconds} с${IMP.skipped&&IMP.skipped.length?` · пропущено: ${esc(IMP.skipped.join('; '))}`:''}</div></div>`;
+  $('#imp-close').onclick=()=>{ IMP=null; renderImp() };
+  $('#imp-use').onclick=()=>{ $('#task-text').value=$('#imp-text').value; IMP=null; renderImp(); toast('Задача заменена — проверьте и отправьте') };
+  const r=$('#imp-route'); if(r) r.onclick=async()=>{
+    if(rec.length===1){ mode='one'; oneSel=rec[0]; oneChat='new'; await loadChats(oneSel) }
+    else { mode='pipe'; pipeSteps=rec.slice(0,4).map(a=>({agent:a,instruction:'',chat:'new'})) }
+    renderTask(); renderImp() };
+}
+
+$('#send').onclick=async()=>{
+  const task=$('#task-text').value.trim(), steps=currentSteps();
+  if(!steps.length) return toast('Выберите агента');
+  if(!task && !(steps[0].instruction||'').trim()) return toast('Напишите задачу или указание первому шагу');
+  $('#send').disabled=true;
+  try{ await api('/api/send',{task,steps,aspect_ratio:$('#flow-ar').value,save_as:$('#flow-name').value.trim()}); toast('Отправлено'); loadJobs(); steps.forEach(s=>{ delete CHATS[s.agent] }); }
+  catch(e){ toast(e.message) } finally{ $('#send').disabled=false }
+};
+let JOBS_SIG='';
+async function loadJobs(){
+  const jobs = await api('/api/jobs').catch(()=>[]);
+  const sig=JSON.stringify(jobs); if(sig===JOBS_SIG) return jobs; JOBS_SIG=sig;
+  $('#jobs').innerHTML = jobs.map(j=>{
+    const st = j.status==='done'?'<span class="pill ok">готово</span>': j.status==='error'?'<span class="pill bad">ошибка</span>':`<span class="pill acc"><span class="spin"></span> шаг ${j.step+1} из ${j.steps.length}</span>`;
+    const waiting = j.status==='running'||j.status==='queued' ? `<div class="res"><div class="who">${ava(j.steps[j.step].agent,20)} ${esc(name(j.steps[j.step].agent))} работает… <span class="spin"></span></div></div>`:'';
+    return `<div class="job"><div class="job-h"><span class="t">${esc(j.task)}</span>${st}</div>
+      ${j.results.map((r,ri)=>`<div class="res"><div class="who">${ava(r.agent,20)} ${esc(name(r.agent))}${j.steps[ri]&&j.steps[ri].chat&&j.steps[ri].chat!=='new'?` <span class="pill">${j.steps[ri].chat==='last'?'последний чат хаба':'чат: '+esc((j.steps[ri].chat_title||'').slice(0,40))}</span>`:''} ${r.ok?'':'<span class="pill bad">ошибка</span>'}<button class="btn sm ghost" data-copy>копировать</button></div><pre>${esc(r.text)}</pre></div>`).join('')}${waiting}</div>`;
+  }).join('');
+  document.querySelectorAll('[data-copy]').forEach(b=>b.onclick=()=>{ navigator.clipboard.writeText(b.closest('.res').querySelector('pre').textContent).then(()=>toast('Скопировано'),()=>toast('Не удалось скопировать')) });
+  return jobs;
+}
+
+// ---------- связки
+function renderLinks(){
+  $('#pipes-list').innerHTML = S.pipelines.length ? S.pipelines.map((p,i)=>`<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--line);flex-wrap:wrap">
+      <div><div style="font-weight:600;margin-bottom:5px">${esc(p.name)}</div><div class="flowline">${p.steps.map(s=>`<span class="pill acc">${esc(name(s.agent))}</span>`).join('<span class="arrow">→</span>')}</div></div>
+      <div class="actions"><button class="btn sm pri" data-prun="${i}">Открыть</button><button class="btn sm danger" data-pdel="${i}">Удалить</button></div></div>`).join('')
+    : '<div class="empty">Связок пока нет — соберите в разделе «Задача».</div>';
+  document.querySelectorAll('[data-prun]').forEach(b=>b.onclick=()=>{ mode='pipe'; pipeSteps=S.pipelines[+b.dataset.prun].steps.map(s=>({...s})); renderTask(); $('#pipe-pick').value=b.dataset.prun; show('task') });
+  document.querySelectorAll('[data-pdel]').forEach(b=>b.onclick=async()=>{ const list=S.pipelines.filter((_,i)=>i!==+b.dataset.pdel); await api('/api/pipelines',{pipelines:list}); toast('Удалено'); refresh() });
+
+  const senders = ORDER.filter(id=>!(A(id)||{}).execute_only);
+  $('#matrix').innerHTML = `<tr><th>Отправитель → получатель</th>${ORDER.map(id=>`<th>${esc(name(id))}</th>`).join('')}</tr>` +
+    senders.map(s=>`<tr><td><span style="display:inline-flex;gap:8px;align-items:center">${ava(s,24)} ${esc(name(s))}</span></td>${ORDER.map(t=>{
+      const on=(S.allow[s]||[]).includes(t);
+      return `<td><button class="tog ${on?'on':''}" ${s===t?'disabled':''} data-allow="${s}|${t}" aria-label="${esc(name(s))} → ${esc(name(t))}"></button></td>` }).join('')}</tr>`).join('');
+  document.querySelectorAll('[data-allow]').forEach(b=>b.onclick=async()=>{
+    const [s,t]=b.dataset.allow.split('|'); const allow=JSON.parse(JSON.stringify(S.allow)); allow[s]=allow[s]||[];
+    allow[s] = allow[s].includes(t)? allow[s].filter(x=>x!==t) : allow[s].concat(t);
+    try{ await api('/api/allow',{allow}); refresh() }catch(e){ toast(e.message) }
+  });
+
+  $('#fallbacks').innerHTML = senders.map(id=>{
+    const order=A(id).fallback_agents;
+    const rest=senders.filter(x=>x!==id && !order.includes(x));
+    return `<div style="display:flex;gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line);flex-wrap:wrap">
+      <span style="display:inline-flex;gap:8px;align-items:center;min-width:170px">${ava(id,24)} <b>${esc(name(id))}</b></span>
+      <div class="flowline">${order.length? order.map((x,i)=>`<span class="pill acc">${i+1}. ${esc(name(x))} <button class="btn sm ghost" style="min-height:0;padding:0 2px" data-fx="${id}|${x}" aria-label="убрать">✕</button></span>`).join('<span class="arrow">→</span>'):'<span>без подмены</span>'}</div>
+      ${rest.length?`<select data-fadd="${id}" style="max-width:180px"><option value="">+ добавить</option>${rest.map(x=>`<option value="${x}">${esc(name(x))}</option>`).join('')}</select>`:''}</div>`;
+  }).join('');
+  document.querySelectorAll('[data-fx]').forEach(b=>b.onclick=async()=>{ const [id,x]=b.dataset.fx.split('|'); await api('/api/fallback',{agent:id,order:A(id).fallback_agents.filter(y=>y!==x)}); refresh() });
+  document.querySelectorAll('[data-fadd]').forEach(s=>s.onchange=async()=>{ if(!s.value) return; const id=s.dataset.fadd; await api('/api/fallback',{agent:id,order:A(id).fallback_agents.concat(s.value)}); refresh() });
+}
+
+// ---------- ключи
+function renderKeys(){
+  $('#keys-sub').innerHTML = `Где лежат: <span class="tail">${esc(S.keys_path)}</span>. Бесплатный ключ — основной, платный включается, когда у бесплатного того же назначения кончился лимит.`;
+  $('#keys-table').innerHTML = S.keys.length ? `<tr><th>Для кого</th><th>Провайдер</th><th>Ключ</th><th>Тип</th><th>Состояние</th><th>Заметка</th><th></th></tr>` + S.keys.map((k,i)=>`<tr>
+      <td><b>${esc(k.purpose)}</b></td><td>${esc(k.provider)}</td><td class="tail">…${esc(k.tail)}</td>
+      <td><button class="btn sm" data-kpaid="${i}">${k.paid?'платный':'бесплатный'}</button></td>
+      <td>${k.ok?'<span class="pill ok">рабочий</span>':`<span class="pill bad">не принят</span> <button class="btn sm ghost" data-kreset="${i}">сбросить</button>`}</td>
+      <td style="color:var(--muted)">${esc(k.note)}</td>
+      <td style="white-space:nowrap"><button class="btn sm" data-ktest="${i}">Проверить</button> <button class="btn sm danger" data-kdel="${i}">Удалить</button></td></tr>`).join('')
+    : '<tr><td class="empty">Ключей пока нет.</td></tr>';
+  document.querySelectorAll('[data-ktest]').forEach(b=>b.onclick=async()=>{ b.disabled=true; b.innerHTML='<span class="spin"></span>';
+    try{ const r=await api('/api/keys/test',{index:+b.dataset.ktest}); if(r.models){ S.keyModels=r.models } toast(r.text); refresh() }catch(e){ toast(e.message) } finally{ b.disabled=false; b.textContent='Проверить' } });
+  document.querySelectorAll('[data-kdel]').forEach(b=>b.onclick=async()=>{ if(!confirm('Удалить ключ из файла?')) return; await api('/api/keys/update',{index:+b.dataset.kdel,delete:true}); toast('Удалён'); refresh() });
+  document.querySelectorAll('[data-kpaid]').forEach(b=>b.onclick=async()=>{ const k=S.keys[+b.dataset.kpaid]; await api('/api/keys/update',{index:+b.dataset.kpaid,paid:!k.paid}); refresh() });
+  document.querySelectorAll('[data-kreset]').forEach(b=>b.onclick=async()=>{ await api('/api/keys/update',{index:+b.dataset.kreset,reset_bad:true}); refresh() });
+}
+$('#k-add').onclick=async()=>{
+  try{ await api('/api/keys/add',{purpose:$('#k-purpose').value.trim(),provider:$('#k-provider').value,key:$('#k-key').value.trim(),note:$('#k-note').value.trim(),paid:$('#k-paid').checked});
+    $('#k-key').value=''; $('#k-note').value=''; toast('Ключ добавлен'); refresh() }catch(e){ toast(e.message) }
+};
+$('#k-hermes').onclick=async()=>{ try{ const r=await api('/api/keys/apply-hermes',{}); toast(r.text) }catch(e){ toast(e.message) } };
+
+// ---------- журнал
+async function loadLog(){
+  LOG = await api('/api/log').catch(()=>[]);
+  const ids=['', ...ORDER];
+  $('#log-filter').innerHTML = ids.map(id=>`<button class="chip ${logFilter===id?'on':''}" data-lf="${id}">${id?ava(id)+esc(name(id)):'Все'}</button>`).join('');
+  document.querySelectorAll('[data-lf]').forEach(b=>b.onclick=()=>{ logFilter=b.dataset.lf; loadLog() });
+  const items = LOG.filter(x=>!logFilter || x.to===logFilter || x.from===logFilter);
+  $('#log').innerHTML = items.length? items.map(x=>{
+    const st = x.status==='ok'?'<span class="pill ok">ок</span>': x.status==='fallback'?'<span class="pill warn">подмена</span>':'<span class="pill bad">ошибка</span>';
+    return `<div class="log-item" data-mid="${esc(x.id)}" data-st="${esc(x.status)}"><span class="time">${hm(x.ts)}</span>
+      <div style="min-width:0"><div class="flowline" style="margin-bottom:3px"><b style="color:var(--text)">${esc(name(x.from))}</b><span class="arrow">→</span><b style="color:var(--text)">${esc(name(x.to))}</b>${x.served&&!x.served.startsWith(x.to+'/')&&x.served!==x.to?`<span class="pill warn">ответил ${esc(x.served)}</span>`:''}${x.seconds?`<span>${Math.round(x.seconds)} с</span>`:''}</div>
+      <div class="p">${esc(x.status==='fallback'?x.answer:x.prompt)}</div></div>${st}</div>` }).join('') : '<div class="empty">Пока пусто.</div>';
+  document.querySelectorAll('.log-item').forEach(el=>el.onclick=async()=>{
+    if(el.dataset.st==='fallback') return;
+    const it = LOG.find(x=>x.id===el.dataset.mid) || {};
+    try{ const r=await api('/api/message/'+el.dataset.mid);
+      const chainBtn = (it.chain||1) > 1 ? `<button class="btn" id="chain-btn">Вся цепочка (${it.chain})</button>` : '';
+      $('#modal-body').innerHTML=`<h2>Задача ${esc(el.dataset.mid)}</h2><pre id="modal-pre">${esc(r.text)}</pre><div class="actions" style="justify-content:flex-end;margin-top:12px">${chainBtn}<button class="btn" onclick="closeModal()">Закрыть</button></div>`;
+      $('#modal').classList.add('on');
+      const cb=$('#chain-btn'); if(cb) cb.onclick=async()=>{ try{ const c=await api('/api/chain/'+(it.task||el.dataset.mid)); $('#modal-pre').textContent=c.text; cb.remove() }catch(e){ toast(e.message) } };
+    }catch(e){ toast(e.message) }
+  });
+}
+
+// ---------- состояние мостов
+async function loadStatus(){
+  const box=$('#status-rows'); box.innerHTML='<div class="empty">Проверяю…</div>';
+  try{
+    const r=await api('/api/status');
+    const pill={ok:'<span class="pill ok">ок</span>',warn:'<span class="pill warn">внимание</span>',fail:'<span class="pill bad">сбой</span>',info:'<span class="pill">—</span>'};
+    $('#status-sub').textContent=`Код мостов ${r.commit}, последняя правка ${hm(r.code_changed_at)} (${r.code_file}).`;
+    box.innerHTML=r.rows.map(x=>`<div class="log-item" style="cursor:default"><span class="time">${pill[x.state]||''}</span><div style="min-width:0"><b>${esc(x.item)}</b><div class="p" style="white-space:normal">${esc(x.detail)}</div></div><span></span></div>`).join('');
+  }catch(e){ box.innerHTML=`<div class="empty">Не удалось проверить: ${esc(e.message)}</div>` }
+}
+{ const _sb=$('#status-refresh'); if(_sb) _sb.onclick=loadStatus; }
+
+// ---------- настройки
+function renderSettings(){
+  if(document.activeElement && document.activeElement.closest('#tab-settings')) return;
+  $('#s-hour').value=S.per_sender_per_hour; $('#s-depth').value=S.max_depth; $('#s-cd').value=S.cooldown_minutes;
+  const lims={}; S.agents.forEach(a=>a.models.forEach(m=>{ if(m.limit) lims[m.model]=m.limit }));
+  $('#s-limits').value = Object.entries(lims).map(([k,v])=>`${k}=${v}`).join(', ');
+  $('#s-imp-engine').value=S.improver.engine; $('#s-imp-model').value=S.improver.model;
+  $('#imp-sub').innerHTML = S.improver.has_key? 'Ключ с назначением <b>hub</b> найден — улучшение занимает пару секунд.' :
+    'Добавьте в «Ключи» ключ Google с назначением <b>hub</b> — тогда улучшение будет за пару секунд. Пока используются Hermes и DeepSeek.';
+  const acc = S.accounts.argon ?? 0, list = S.accounts.argon_list || [];
+  const noSub = new Set((S.accounts.no_subscription_emails || []).map(e=>String(e||'').trim().toLowerCase()));
+  const disabledSet = new Set((S.accounts.disabled_emails || []).map(e=>String(e||'').trim().toLowerCase()));
+  const isDis = x => !!x.disabled || !!(x.email && disabledSet.has(String(x.email).trim().toLowerCase()));
+  const hasSub = x => !isDis(x) && x.has_subscription !== false && x.subscription !== false && !(x.email && noSub.has(String(x.email).trim().toLowerCase()));
+  const idx = list.length ? list.map(x=>x.index) : [...Array(15).keys()];
+  $('#s-argon').innerHTML = idx.map(i=>{ const x=list.find(y=>y.index===i)||{};
+    const suf = isDis(x) ? ' (отключён)' : (hasSub(x) ? '' : ' (беспл. лимит)');
+    const t = x.email ? `${x.name?x.name+' — ':''}${x.email}${suf}` : `Аккаунт ${i+1}`;
+    return `<option value="${i}" ${i==acc?'selected':''}>${esc(t)} (/u/${i})</option>` }).join('');
+  const renderSubChips = (elSel, agentName, items)=>{
+    const el=$(elSel); if(!el) return;
+    el.innerHTML = (items||[]).map(x=>{
+      const dis = isDis(x), ok = hasSub(x);
+      const cls = dis ? 'bad' : (ok ? 'ok' : 'warn');
+      const lbl = dis ? 'отключён' : (ok ? 'Pro' : 'беспл.');
+      return `<button class="chip" data-sub-agent="${agentName}" data-sub-idx="${x.index}" data-sub-next="${ok?0:1}" title="${dis?'Профиль отключён (отключён в rules.json)':'Нажмите, чтобы переключить статус подписки'}" ${dis?'disabled':''}>${esc(x.email||x.name)} <span class="pill ${cls}">${lbl}</span></button>`;
+    }).join('');
+    el.querySelectorAll('[data-sub-agent]').forEach(b=>b.onclick=async()=>{
+      const next = b.dataset.subNext === '1';
+      await api('/api/settings',{toggle_subscription:{agent:b.dataset.subAgent,index:+b.dataset.subIdx,has_subscription:next}});
+      toast(next ? 'Подписка включена в настройках моста' : 'Аккаунт помечен: без подписки (бесплатный лимит)');
+      refresh();
+    });
+  };
+  renderSubChips('#s-argon-subs', 'argon', list);
+  const fAcc = S.accounts.flow ?? 0, fList = S.accounts.flow_list || [];
+  $('#s-flow-acc').innerHTML = fList.length ? fList.map(x=>{
+    const suf = isDis(x) ? ' (отключён)' : (hasSub(x) ? '' : ' (беспл. лимит)');
+    const t = `${x.name?x.name+' — ':''}${x.email}${suf}`;
+    return `<option value="${x.index}" ${x.index==fAcc?'selected':''}>${esc(t)}</option>`;
+  }).join('') : '<option value="0">Default</option>';
+  renderSubChips('#s-flow-subs', 'flow', fList);
+}
+$('#s-save').onclick=async()=>{
+  const daily={}; $('#s-limits').value.split(',').forEach(p=>{ const [k,v]=p.split('=').map(x=>x&&x.trim()); if(k&&v) daily[k]=v });
+  try{ await api('/api/settings',{per_sender_per_hour:+$('#s-hour').value,max_depth:+$('#s-depth').value,cooldown_minutes:+$('#s-cd').value,daily_limits:daily}); toast('Сохранено'); refresh() }catch(e){ toast(e.message) }
+};
+$('#s-imp-save').onclick=async()=>{ try{ await api('/api/settings',{improver_engine:$('#s-imp-engine').value,improver_model:$('#s-imp-model').value}); toast('Сохранено'); refresh() }catch(e){ toast(e.message) } };
+$('#s-argon-save').onclick=async()=>{ await api('/api/settings',{argon_account:+$('#s-argon').value}); toast('Argon будет работать в этом аккаунте'); refresh() };
+$('#s-argon-detect').onclick=async(e)=>{ const b=e.currentTarget; b.disabled=true; b.innerHTML='<span class="spin"></span> Проверяю…';
+  try{ const r=await api('/api/argon/detect',{}); toast(r.text); await refresh() }catch(err){ toast(err.message) } finally{ b.disabled=false; b.textContent='Определить аккаунты' } };
+$('#s-flow-save').onclick=async()=>{ await api('/api/settings',{flow_account:+$('#s-flow-acc').value}); toast('Flow будет начинать с этого профиля'); refresh() };
+$('#s-flow').onclick=async()=>{ try{ const r=await api('/api/flow/open',{}); toast(r.text) }catch(e){ toast(e.message) } };
+$('#s-desktop').onclick=async()=>{ try{ const r=await api('/api/desktop/show',{}); toast(r.text) }catch(e){ toast(e.message) } };
+$('#s-flow-detect').onclick=async(e)=>{ const b=e.currentTarget; b.disabled=true; b.innerHTML='<span class="spin"></span> Проверяю…';
+  try{ const r=await api('/api/flow/detect',{}); toast(r.text); await refresh() }catch(err){ toast(err.message) } finally{ b.disabled=false; b.textContent='Определить профили Flow' } };
+
+// ---------- цикл
+async function refresh(){
+  try{ const keep=S&&S.keyModels; S = await api('/api/state'); S.keyModels=keep; if(S.agents&&S.agents.length) ORDER=S.agents.map(a=>a.id); }catch(e){ toast('Хаб не отвечает: '+e.message); return }
+  renderAgents(); renderLinks(); renderKeys(); renderSettings();
+  if(!document.activeElement || !document.activeElement.closest('#tab-task')) renderTask();
+}
+(async()=>{
+  if(!T){ document.body.innerHTML='<p style="padding:40px">Откройте хаб по ссылке с пропуском (её печатает hub_app.py).</p>'; return }
+  await refresh(); loadJobs();
+  try{ const t=localStorage.getItem('hub-tab'); if(t) show(t) }catch(e){}
+  TIMERS.push(setInterval(refresh,10000), setInterval(loadJobs,2500));
+})();
+</script>
+</body>
+</html>

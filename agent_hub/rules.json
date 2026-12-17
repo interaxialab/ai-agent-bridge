@@ -1,0 +1,185 @@
+{
+  "_comment": "Кто кому может писать через agent_hub. Claude Code пишет всем (в коде), адреса claude и antigravity_main (личный Antigravity владельца) закрыты для входящих запросов. antigravity — рабочий Antigravity под аккаунтом Jio (алиас antigravity_jio). argon и flow только исполняют.",
+  "allow": {
+    "antigravity_main": [
+      "antigravity",
+      "deepseek",
+      "hermes",
+      "argon",
+      "neon",
+      "flow"
+    ],
+    "antigravity": [
+      "deepseek",
+      "hermes",
+      "argon",
+      "neon",
+      "flow"
+    ],
+    "deepseek": [
+      "antigravity",
+      "hermes",
+      "argon",
+      "neon",
+      "flow"
+    ],
+    "hermes": [
+      "antigravity",
+      "deepseek",
+      "argon",
+      "neon",
+      "flow"
+    ],
+    "argon": [],
+    "neon": [],
+    "flow": []
+  },
+  "_models": "Модель для вызовов через мост (настройки самих агентов не меняются). Пусто — модель агента по умолчанию.",
+  "models": {
+    "antigravity": {
+      "provider": "antigravity",
+      "model": "gemini-4-neon-high"
+    },
+    "hermes": {
+      "provider": "gemini",
+      "model": "gemini-3.5-flash-lite"
+    }
+  },
+  "max_depth": 3,
+  "per_sender_per_hour": 30,
+  "_fallback": "Запасные варианты при исчерпании лимита (402/403/429/quota): сначала следующая модель того же агента (models), затем другой агент (agents). Исчерпанная модель пропускается cooldown_minutes минут (state/cooldown.json). Аргон и Flow не подменяются.",
+  "fallback": {
+    "cooldown_minutes": 30,
+    "models": {
+      "antigravity": [
+        {
+          "provider": "antigravity",
+          "model": "gemini-4-neon-high"
+        }
+      ],
+      "hermes": [
+        {
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite"
+        },
+        {
+          "provider": "gemini",
+          "model": "gemini-3.5-flash"
+        }
+      ],
+      "deepseek": [
+        {
+          "provider": "google",
+          "model": "gemini-3.5-flash-lite"
+        },
+        {
+          "provider": "google",
+          "model": "gemini-3.5-flash"
+        }
+      ]
+    },
+    "agents": {
+      "deepseek": [
+        "hermes",
+        "antigravity"
+      ],
+      "hermes": [
+        "deepseek",
+        "antigravity"
+      ],
+      "antigravity": []
+    }
+  },
+  "accounts": {
+    "argon": 0,
+    "disabled_emails": [],
+    "no_subscription_emails": [],
+    "argon_list": [
+      {
+        "index": 0,
+        "email": "account1@example.com",
+        "name": "Аккаунт 1",
+        "profile_dir": "Default",
+        "has_subscription": true
+      }
+    ],
+    "flow": 0,
+    "flow_list": [
+      {
+        "index": 0,
+        "email": "account1@example.com",
+        "name": "Аккаунт 1",
+        "profile_dir": "Default",
+        "has_subscription": true
+      }
+    ]
+  },
+  "daily_limits": {
+    "gemini-3.5-flash-lite": 20,
+    "gemini-3.5-flash": 20
+  },
+  "model_options": {
+    "antigravity": [
+      {
+        "provider": "antigravity",
+        "model": "gemini-4-neon-high"
+      }
+    ],
+    "hermes": [
+      {
+        "provider": "gemini",
+        "model": "gemini-3.5-flash-lite"
+      },
+      {
+        "provider": "gemini",
+        "model": "gemini-3.5-flash"
+      },
+      {
+        "provider": "deepseek",
+        "model": "deepseek-chat"
+      },
+      {
+        "provider": "deepseek",
+        "model": "deepseek-reasoner"
+      }
+    ],
+    "deepseek": [
+      {
+        "provider": "google",
+        "model": "gemini-3.5-flash-lite"
+      },
+      {
+        "provider": "google",
+        "model": "gemini-3.5-flash"
+      }
+    ]
+  },
+  "pipelines": [
+    {
+      "name": "Черновик → проверка",
+      "steps": [
+        {
+          "agent": "hermes",
+          "instruction": "Сделай черновик."
+        },
+        {
+          "agent": "argon",
+          "instruction": "Проверь факты и расчёты, исправь ошибки, верни итог целиком."
+        }
+      ]
+    },
+    {
+      "name": "Сценарий → видео",
+      "steps": [
+        {
+          "agent": "hermes",
+          "instruction": "Напиши описание одной сцены видео на 4–8 секунд: что в кадре, свет, движение камеры. Только описание, без пояснений."
+        },
+        {
+          "agent": "flow",
+          "instruction": "Сними эту сцену."
+        }
+      ]
+    }
+  ]
+}
