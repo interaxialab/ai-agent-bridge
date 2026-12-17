@@ -3956,6 +3956,51 @@ def check_background_browser() -> list[str]:
     return errors
 
 
+def check_desktop_select_and_point() -> list[str]:
+    """select и click_point: параметры доходят из MCP, координаты снимка пересчитываются в окно, отказы честные."""
+    import asyncio
+    from unittest.mock import patch
+
+    import claude_unified_mcp
+    import desktop_bridge
+    import hidden_desktop as hd
+    import hub_mcp
+
+    errors: list[str] = []
+    d = desktop_bridge.desktop
+    with patch.object(d, "click_point", return_value={"ok": True}) as point, patch.object(d, "select", return_value={"ok": True}) as sel:
+        for call in (hub_mcp.desktop_action, lambda *a, **k: asyncio.run(claude_unified_mcp.desktop_action(*a, **k))):
+            call("click_point", window_id="w-7", x=0, y=5)
+            call("select", ref="@s1:e1", value="Два")
+            if point.call_args.kwargs != {"window_id": "w-7", "x": 0, "y": 5} or sel.call_args.kwargs != {"ref": "@s1:e1", "value": "Два"}:
+                errors.append(f"MCP передал не то: {point.call_args!r}, {sel.call_args!r}")
+
+    b = desktop_bridge.DesktopBridge()
+    if b.click_point("w-7", 1, 1).get("ok"):
+        errors.append("click_point без снимка должен отказать")
+    b._shots[7] = (1600, 800, 1280)
+    rect = [100, 50, 1700, 850]
+    with patch.object(hd, "desktop_of", return_value=hd.NAME), patch.object(hd, "run_on", side_effect=lambda *a, **k: tuple(rect)), \
+         patch.object(b, "_hidden_hwnd", return_value=7), patch.object(hd, "click_at") as click:
+        b.click_point("w-7", 640, 320)
+        if click.call_args is None or click.call_args.args != (7, 900, 450):
+            errors.append(f"click_point: точка {click.call_args!r}, ожидалась (7, 900, 450)")
+        if b.click_point("w-7", 1280, 1).get("ok") or b.click_point("w-7", -1, 1).get("ok"):
+            errors.append("click_point вне окна должен отказать")
+        rect[2] = 1200
+        if b.click_point("w-7", 5, 5).get("ok") or click.call_count != 1:
+            errors.append("click_point после изменения размера окна должен просить новый снимок")
+
+    b._snap_window["s1"] = 7
+    denied = {"ok": False, "error": {"code": "POLICY_DENIED"}}
+    for now, want in (("Два", True), ("Один", False)):
+        with patch.object(b, "run_command", return_value=denied), patch.object(b, "_type_hidden", return_value={"ok": True}), \
+             patch.object(b, "get_property", return_value={"ok": True, "data": {"value": now}}), patch.object(desktop_bridge.time, "sleep"):
+            if b.select("@s1:e1", "Два").get("ok") is not want:
+                errors.append(f"select: в списке «{now}», ожидался ok={want}")
+    return errors
+
+
 def check_hidden_desktop() -> list[str]:
     """Скрытый стол: программа агента не выходит на экран и не берёт фокус, ввод, снимок и закрытие работают,
     клавиши без известного окна не уходят в программу владельца, Chrome и Jio запускаются там же."""
@@ -4023,6 +4068,13 @@ def check_hidden_desktop() -> list[str]:
         field = next((n["ref_id"] for n in nodes if n.get("role") == "textfield" and n.get("ref_id")), None)
         if not field:
             return errors + ["в снимке окна нет поля ввода"]
+        shot, box = snap.get("screenshot") or {}, (d.get_property(field, "bounds").get("data") or {}).get("value")
+        left, top, right, _b = hd.run_on(hd.NAME, lambda: __import__("win32gui").GetWindowRect(hwnd))
+        scale = (right - left) / shot["width"]
+        d.click_point(wid, int((box["x"] - left + 8) / scale), int((box["y"] - top + 8) / scale))
+        time.sleep(0.2)
+        if "edit" not in hd.run_on(hd.NAME, lambda: __import__("win32gui").GetClassName(hd._focused(hwnd))).lower():
+            errors.append("click_point по полю ввода не поставил в него курсор")
         d.type_text(field, "Мост")
         for keys in ("home", "shift+right", "backspace"):
             d.press(keys)
@@ -4050,7 +4102,7 @@ FAST_CHECKS = (
     "check_bridge_runtime_and_control", "check_journal_chain_retention_alerts", "check_agent_registry_plugin",
     "check_reliability_failures_restart_orphans",
     "check_security_store_and_routing", "check_google_ui_december_2026",
-    "check_desktop_store_apps",
+    "check_desktop_store_apps", "check_desktop_select_and_point",
 )
 LIVE_CHECKS = (
     "check_gemini_shortcut_and_processes", "check_mcp_configs", "check_agent_docs_match_rules",

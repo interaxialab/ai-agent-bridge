@@ -36,7 +36,7 @@ MAX_BATCH_TOTAL_MS = 60000
 # Действия, разрешённые в пакете. Вложенный run_steps и служебные методы (_...) запрещены:
 # иначе вложенность обходит MAX_BATCH_STEPS, а методы с результатом не-словарём роняют пакет.
 BATCH_ACTIONS = frozenset({
-    "click", "set_value", "type_text", "clear", "press", "launch", "close_app",
+    "click", "click_point", "select", "set_value", "type_text", "clear", "press", "launch", "close_app",
     "focus_window", "snapshot", "find", "list_windows", "list_apps",
     "wait", "sleep", "screenshot", "capture_window_screenshot",
 })
@@ -75,6 +75,7 @@ class DesktopBridge:
         self.bin_path = bin_path or get_agent_desktop_bin()
         self._launched: Dict[str, str] = {}  # имя, с которым запускали → id окна («calc» → окно CalculatorApp.exe)
         self._snap_window: Dict[str, int] = {}  # снимок скрытого стола → окно: по @ref видно, где выполнять действие
+        self._shots: Dict[int, tuple] = {}  # окно → (ширина и высота окна, ширина снимка): для click_point
         self._last_hidden: Optional[int] = None  # скрытое окно, с которым работали последним (для press без окна)
         self._screen_used = False  # последним было окно на экране владельца: press без окна допустим только тогда
 
@@ -413,6 +414,7 @@ class DesktopBridge:
                 target_dir = Path(tempfile.gettempdir()) / "agent_desktop_screenshots"
                 target_dir.mkdir(parents=True, exist_ok=True)
 
+            self._shots[hwnd] = (width, height, img.width)
             out_path = target_dir / f"snap_{hwnd}_{int(time.time() * 1000)}.png"
             img.save(str(out_path), format="PNG", optimize=True)
 
@@ -601,6 +603,56 @@ class DesktopBridge:
     def click(self, ref: str) -> Dict[str, Any]:
         """Кликает по элементу по его @ref ссылке (программно, без захвата мыши)."""
         return self.run_command(["click", ref], desktop=self._ref_desktop(ref))
+
+    def select(self, ref: str, value: str) -> Dict[str, Any]:
+        """Выбирает пункт value в списке или выпадающем списке."""
+        desk = self._ref_desktop(ref)
+        res = self.run_command(["select", ref, value], desktop=desk)
+        err = res.get("error")
+        if desk != hd.NAME or not (isinstance(err, dict) and err.get("code") == "POLICY_DENIED"):
+            return res
+        # Список на сайте в Chrome agent-desktop без фокуса не открывает: набираем название пункта, как с клавиатуры.
+        typed = self._type_hidden(ref, value)
+        if not typed.get("ok"):
+            return typed
+        now = None
+        for _ in range(10):
+            now = ((self.get_property(ref, "value").get("data") or {}).get("value")) or ""
+            if now.strip() == value.strip():
+                return {"ok": True, "command": "select", "desktop": "hidden", "value": now}
+            time.sleep(0.2)
+        return {"ok": False, "command": "select", "error": f"Пункт «{value}» не выбран, сейчас «{now}». Сделайте snapshot."}
+
+    def click_point(self, window_id: str, x: int, y: int) -> Dict[str, Any]:
+        """Кликает по точке окна без мыши; x, y — пиксели последнего снимка этого окна (снимок бывает уменьшен)."""
+        import win32gui
+
+        hwnd = _hwnd_of(window_id)
+        shot = self._shots.get(hwnd)
+        if not shot:
+            return {"ok": False, "command": "click-point", "error": "Сначала сделайте снимок этого окна (desktop_snapshot с "
+                    "include_screenshot=true и тем же window_id): координаты берутся с него"}
+        width, height, shot_width = shot
+        try:
+            left, top, right, bottom = hd.run_on(hd.desktop_of(hwnd), lambda: win32gui.GetWindowRect(hwnd))
+        except Exception as e:  # noqa: BLE001
+            return {"ok": False, "command": "click-point", "error": f"Окно {window_id} не найдено: {e}"}
+        if (right - left, bottom - top) != (width, height):
+            return {"ok": False, "command": "click-point", "error": "Размер окна изменился после снимка; сделайте новый"}
+        scale = width / shot_width
+        px, py = int((x + 0.5) * scale), int((y + 0.5) * scale)
+        if x < 0 or y < 0 or px >= width or py >= height:
+            return {"ok": False, "command": "click-point", "error": f"Точка {x},{y} вне окна"}
+        hidden = self._hidden_hwnd(window_id=window_id)
+        self._last_hidden, self._screen_used = hidden, not hidden
+        if not hidden:
+            res = self.run_command(["mouse-click", "--window-id", f"w-{hwnd}", "--window-xy", f"{px},{py}"])
+            return {**res, "note": "Нажат элемент под точкой. Холсту (canvas) сама точка так не передаётся — проверьте snapshot."}
+        try:
+            hd.click_at(hwnd, left + px, top + py)
+        except Exception as e:  # noqa: BLE001
+            return {"ok": False, "command": "click-point", "error": str(e)}
+        return {"ok": True, "command": "click-point", "desktop": "hidden", "note": "Проверьте результат через snapshot."}
 
     def set_value(self, ref: str, value: str) -> Dict[str, Any]:
         """Устанавливает значение поля ввода (быстрее и надежнее набора)."""
@@ -1063,7 +1115,7 @@ def execute_desktop_action(action: str, **kwargs) -> Dict[str, Any]:
     if not handler or not callable(handler):
         return {
             "ok": False,
-            "error": f"Неизвестное действие: '{action}'. Доступны: status, list_apps, list_windows, snapshot, find, click, set_value, type_text, clear, press, launch, close_app, focus_window, clipboard_get, clipboard_set"
+            "error": f"Неизвестное действие: '{action}'. Доступны: status, list_apps, list_windows, snapshot, find, click, click_point, select, set_value, type_text, clear, press, launch, close_app, focus_window, clipboard_get, clipboard_set"
         }
     try:
         sig = inspect.signature(handler)

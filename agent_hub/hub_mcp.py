@@ -226,13 +226,16 @@ def desktop_snapshot(
 @mcp.tool()
 def desktop_action(action: str, ref: Optional[str] = None, text: Optional[str] = None,
                    value: Optional[str] = None, keys: Optional[str] = None, app: Optional[str] = None,
-                   window_id: Optional[str] = None, visible: bool = False) -> str:
+                   window_id: Optional[str] = None, visible: bool = False,
+                   x: Optional[int] = None, y: Optional[int] = None) -> str:
     """
     Выполнить действие с элементом интерфейса или окном на ПК владельца (без перемещения мыши):
-    action: click, type_text, set_value, clear, press, launch, close_app, focus_window
+    action: click, select, click_point, type_text, set_value, clear, press, launch, close_app, focus_window
     ref: уникальный ID элемента из snapshot (напр. '@s8f3k2p9:e5')
     text: текст для ввода (для type_text)
-    value: значение для установки (для set_value)
+    value: значение для установки (для set_value) или пункт списка (для select)
+    x, y: точка для click_point в пикселях последнего снимка окна (desktop_snapshot с include_screenshot); нужен window_id.
+        Только когда у элемента нет ref: click по ref надёжнее
     keys: клавиши для press (напр. 'enter', 'ctrl+s', 'escape')
     app: имя программы для launch/close_app/focus_window (напр. 'notepad.exe', 'Gemini.exe')
     window_id: ID окна из desktop_list_windows (напр. 'w-133452') для focus_window и close_app (закрыть одно окно);
@@ -261,6 +264,10 @@ def desktop_action(action: str, ref: Optional[str] = None, text: Optional[str] =
             params["window_id"] = window_id
         if visible:
             params["visible"] = True
+        if x is not None:
+            params["x"] = x
+        if y is not None:
+            params["y"] = y
         res = desktop_bridge.execute_desktop_action(action, **params)
         return json.dumps(res, ensure_ascii=False, indent=2)
     except Exception as e:
@@ -277,9 +284,9 @@ def desktop_batch(
 ) -> str:
     """
     Выполнить серию действий десктопа (run_steps) за один вызов без лишних раундов:
-    каждый элемент steps — словарь с полем 'action' (click, set_value, type_text, clear,
+    каждый элемент steps — словарь с полем 'action' (click, select, click_point, set_value, type_text, clear,
     press, launch, close_app, focus_window, wait, snapshot, screenshot) и нужными аргументами
-    (ref, value, text, keys, ms, delay_ms и т.д.). До 25 шагов и не дольше 60 с на весь пакет;
+    (ref, value, text, keys, window_id, x, y, ms, delay_ms и т.д.). До 25 шагов и не дольше 60 с на весь пакет;
     вложенный run_steps и другие действия вне этого списка отклоняются.
     """
     try:

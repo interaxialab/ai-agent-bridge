@@ -254,7 +254,8 @@ def press(hwnd: int, keys: str) -> None:
         u32, k32 = ctypes.windll.user32, ctypes.windll.kernel32
         target = _focused(hwnd)
         me, tid = k32.GetCurrentThreadId(), u32.GetWindowThreadProcessId(target, None)
-        attached = bool(mods) and bool(u32.AttachThreadInput(me, tid, True))  # общее состояние ctrl/shift с программой
+        # Общее с программой состояние ctrl/shift/alt; и для обычной клавиши — чтобы чужой Shift на неё не повлиял
+        attached = bool(u32.AttachThreadInput(me, tid, True))
         down, up = (0x104, 0x105) if 0x12 in mods else (0x100, 0x101)
         state = (ctypes.c_ubyte * 256)()
         try:
@@ -265,12 +266,35 @@ def press(hwnd: int, keys: str) -> None:
             scan = u32.MapVirtualKeyW(vk, 0) << 16
             u32.PostMessageW(target, down, vk, 1 | scan)
             u32.PostMessageW(target, up, vk, 0xC0000001 | scan)
-            if attached:
-                time.sleep(0.15)
+            # Ждём, пока программа разберёт клавишу: иначе занятая программа увидит её уже с ctrl/shift следующего нажатия.
+            u32.SendMessageTimeoutW(target, 0, 0, 0, 0x0002, 2000, None)
+            time.sleep(0.15 if mods else 0.05)
         finally:
             if attached:
                 u32.SetKeyboardState((ctypes.c_ubyte * 256)())
                 u32.AttachThreadInput(me, tid, False)
+
+    run_on(NAME, send)
+
+
+def click_at(hwnd: int, x: int, y: int) -> None:
+    """Левый клик по точке (x, y) экрана в окне скрытого стола: сообщениями мыши самому внутреннему окну под точкой."""
+
+    def send() -> None:
+        import win32gui
+
+        u32 = ctypes.windll.user32
+        target = hwnd
+        while True:
+            inner = win32gui.ChildWindowFromPointEx(target, win32gui.ScreenToClient(target, (x, y)), 0x0001 | 0x0004)
+            if not inner or inner == target:  # скрытые и прозрачные для мыши окна пропускаем
+                break
+            target = inner
+        cx, cy = win32gui.ScreenToClient(target, (x, y))
+        pos = (cy & 0xFFFF) << 16 | (cx & 0xFFFF)
+        u32.PostMessageW(target, 0x200, 0, pos)
+        u32.PostMessageW(target, 0x201, 1, pos)
+        u32.PostMessageW(target, 0x202, 0, pos)
 
     run_on(NAME, send)
 

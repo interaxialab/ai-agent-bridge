@@ -366,7 +366,7 @@ class BridgeRequestHandler(http.server.BaseHTTPRequestHandler):
                 for k in (
                     "ref", "text", "value", "keys", "app", "app_path_or_name", "window_id",
                     "title", "prop", "headed", "max_width", "output_dir",
-                    "steps", "stop_on_error", "snapshot_after",
+                    "steps", "stop_on_error", "snapshot_after", "x", "y",
                 ):
                     if k in body and k not in params:
                         params[k] = body[k]
