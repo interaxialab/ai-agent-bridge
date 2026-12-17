@@ -3983,7 +3983,7 @@ def check_desktop_select_and_point() -> list[str]:
     with patch.object(hd, "desktop_of", return_value=hd.NAME), patch.object(hd, "run_on", side_effect=lambda *a, **k: tuple(rect)), \
          patch.object(b, "_hidden_hwnd", return_value=7), patch.object(hd, "click_at") as click:
         b.click_point("w-7", 640, 320)
-        if click.call_args is None or click.call_args.args != (7, 900, 450):
+        if click.call_args is None or click.call_args.args != (7, 900, 450, "left", False):
             errors.append(f"click_point: точка {click.call_args!r}, ожидалась (7, 900, 450)")
         if b.click_point("w-7", 1280, 1).get("ok") or b.click_point("w-7", -1, 1).get("ok"):
             errors.append("click_point вне окна должен отказать")
@@ -3998,6 +3998,142 @@ def check_desktop_select_and_point() -> list[str]:
              patch.object(b, "get_property", return_value={"ok": True, "data": {"value": now}}), patch.object(desktop_bridge.time, "sleep"):
             if b.select("@s1:e1", "Два").get("ok") is not want:
                 errors.append(f"select: в списке «{now}», ожидался ok={want}")
+    return errors
+
+
+def check_desktop_mouse_and_text() -> list[str]:
+    """scroll, drag, правый и двойной клик, find_text: параметры доходят, на экране владельца — отказ, надписи ищутся честно."""
+    import asyncio
+    from unittest.mock import patch
+
+    import claude_unified_mcp
+    import desktop_bridge
+    import hidden_desktop as hd
+    import hub_mcp
+    import window_text as wt
+
+    errors: list[str] = []
+    d = desktop_bridge.desktop
+    cases = (("click_point", {"window_id": "w-7", "x": 1, "y": 2, "button": "right", "double": True}),
+             ("scroll", {"window_id": "w-7", "amount": -3}),
+             ("drag", {"window_id": "w-7", "x": 1, "y": 2, "to_x": 0, "to_y": 4}),
+             ("find_text", {"window_id": "w-7", "text": "ОК"}))
+    for name, args in cases:
+        with patch.object(d, name, return_value={"ok": True}) as fake:
+            for call in (hub_mcp.desktop_action, lambda *a, **k: asyncio.run(claude_unified_mcp.desktop_action(*a, **k))):
+                fake.reset_mock()
+                call(name, **args)
+                if fake.call_args is None or fake.call_args.kwargs != args:
+                    errors.append(f"MCP {name}: передано {fake.call_args!r}")
+        if name not in desktop_bridge.BATCH_ACTIONS:
+            errors.append(f"{name} нет в desktop_batch")
+
+    b = desktop_bridge.DesktopBridge()
+    b._shots[7] = (1600, 800, 1280)
+    for hidden in (7, None):
+        with patch.object(hd, "desktop_of", return_value=hd.NAME), patch.object(hd, "run_on", side_effect=lambda *a, **k: (100, 50, 1700, 850)), \
+             patch.object(b, "_hidden_hwnd", return_value=hidden), patch.object(hd, "click_at") as click, \
+             patch.object(hd, "wheel_at") as wheel, patch.object(hd, "drag") as drag, patch.object(desktop_bridge.time, "sleep"), \
+             patch.object(b, "run_command", side_effect=AssertionError("действие ушло на экран")):
+            done = [b.click_point("w-7", 640, 320, double=True), b.scroll("w-7", 2), b.drag("w-7", 0, 0, 640, 320)]
+            if any(r.get("ok") is not bool(hidden) for r in done):
+                errors.append(f"скрытое окно: {bool(hidden)}, ответы {done!r}")
+            if hidden and (click.call_args.args != (7, 900, 450, "left", True) or wheel.call_args.args != (7, 900, 450, 2)
+                           or drag.call_args.args != (7, 100, 50, 900, 450)):
+                errors.append(f"точки: {click.call_args!r} {wheel.call_args!r} {drag.call_args!r}")
+            if not hidden and (click.called or wheel.called or drag.called):
+                errors.append("мышь тронула окно на экране владельца")
+            if b.scroll("w-7", 0).get("ok") or b.click_point("w-7", 1, 1, button="middle").get("ok"):
+                errors.append("scroll 0 и неизвестная кнопка должны отказать")
+
+    def line(y, *words):
+        return [{"t": t, "x": x, "y": y, "w": 8 * len(t), "h": 12} for t, x in words]
+
+    ru = [line(10, ("Отмена", 10), ("F]le", 100)), line(40, ("Урок", 10), ("З", 46)),
+          line(55, ("ГЧитЬег", 10)), line(70, ("Сохранить", 10), ("как...", 86))]
+    en = [line(10, ("OTMeHa", 10), ("File", 100)), line(55, ("Number", 10))]
+    lines = wt.merge(ru, en)
+    if [c["text"] for c in wt.chunks(lines)] != ["Отмена", "File", "Урок З", "Number", "Сохранить как..."]:
+        errors.append(f"надписи собраны неверно: {wt.chunks(lines)!r}")
+    if [f["text"] for f in wt.find(lines, "урок 3")] != ["Урок З"] or wt.find(lines, "Урок 4"):
+        errors.append("find: «Урок 3» должен найтись, «Урок 4» — нет")
+    near = wt.find(lines, "Сохранять как")
+    if not near or not near[0].get("approx"):
+        errors.append(f"find: похожая надпись без отметки approx: {near!r}")
+    if len(wt.locate([(lines, en), (lines, en)], "Отмена")) != 1:
+        errors.append("одна надпись из двух проходов посчитана дважды")
+    return errors
+
+
+MOUSE_FORM = """
+Add-Type -AssemblyName System.Windows.Forms
+$f = New-Object Windows.Forms.Form; $f.Text = 'BRIDGE MOUSE'; $f.Width = 500; $f.Height = 320
+$l = New-Object Windows.Forms.ListBox; 1..60 | ForEach-Object { [void]$l.Items.Add("Number $_") }; $l.SetBounds(10, 10, 200, 120)
+$l.Add_DoubleClick({ $f.Text = 'BRIDGE MOUSE double ' + $l.SelectedItem })
+$t = New-Object Windows.Forms.TrackBar; $t.Maximum = 100; $t.SetBounds(10, 180, 300, 45)
+$t.Add_ValueChanged({ $f.Text = 'BRIDGE MOUSE track ' + $t.Value })
+$m = New-Object Windows.Forms.ContextMenuStrip; [void]$m.Items.Add('First'); [void]$m.Items.Add('Second')
+$m.Items[1].Add_Click({ $f.Text = 'BRIDGE MOUSE menu' })
+$p = New-Object Windows.Forms.Panel; $p.BackColor = 'Red'; $p.SetBounds(250, 10, 200, 120); $p.ContextMenuStrip = $m
+$f.Controls.AddRange(@($l, $t, $p)); [Windows.Forms.Application]::Run($f)
+"""
+
+
+def check_hidden_mouse() -> list[str]:
+    """Своя форма на скрытом столе: надпись находится на снимке, двойной и правый клик, прокрутка и перетаскивание работают."""
+    import base64
+
+    import desktop_bridge
+    import hidden_desktop as hd
+    import win32event
+    import win32gui
+    import win32process
+
+    errors: list[str] = []
+    d = desktop_bridge.DesktopBridge()
+    hold = hd.ensure()  # noqa: F841 — держит стол открытым до конца проверки
+    proc, _pid = hd.spawn(["powershell.exe", "-NoProfile", "-STA", "-EncodedCommand",
+                           base64.b64encode(MOUSE_FORM.encode("utf-16-le")).decode()], flags=0x08000000)
+    try:
+        hwnd = None
+        for _ in range(80):
+            hwnd = next((w["hwnd"] for w in hd.windows() if w["title"].startswith("BRIDGE MOUSE")), None)
+            if hwnd:
+                break
+            time.sleep(0.25)
+        if not hwnd:
+            return ["тестовая форма не открылась на скрытом столе"]
+        wid = f"w-{hwnd}"
+        time.sleep(0.5)
+
+        def title_is(end: str) -> bool:
+            for _ in range(20):
+                now = hd.run_on(hd.NAME, lambda: win32gui.GetWindowText(hwnd))
+                if now.startswith("BRIDGE MOUSE " + end):
+                    return True
+                time.sleep(0.1)
+            errors.append(f"ожидалось «{end}», заголовок формы «{now}»")
+            return False
+
+        spot = (d.find_text(wid, "Number 4").get("items") or [None])[0]
+        if not spot:
+            return ["find_text не нашёл надпись «Number 4»"]
+        d.click_point(wid, spot["x"], spot["y"], double=True)
+        title_is("double Number 4")
+        d.scroll(wid, 5, spot["x"], spot["y"])
+        if d.find_text(wid, "Number 5").get("ok") or not d.find_text(wid, "Number 17").get("ok"):
+            errors.append("scroll не прокрутил список")
+        d.drag(wid, 31, 230, 170, 230)
+        title_is("track ")
+        menu = d.click_point(wid, 350, 90, button="right").get("menu") or []
+        if [i["name"] for i in menu] != ["First", "Second"]:
+            errors.append(f"правый клик: меню {menu!r}")
+        else:
+            d.click(menu[1]["ref"])
+            title_is("menu")
+    finally:
+        if win32event.WaitForSingleObject(proc, 0):
+            win32process.TerminateProcess(proc, 1)
     return errors
 
 
@@ -4102,13 +4238,13 @@ FAST_CHECKS = (
     "check_bridge_runtime_and_control", "check_journal_chain_retention_alerts", "check_agent_registry_plugin",
     "check_reliability_failures_restart_orphans",
     "check_security_store_and_routing", "check_google_ui_december_2026",
-    "check_desktop_store_apps", "check_desktop_select_and_point",
+    "check_desktop_store_apps", "check_desktop_select_and_point", "check_desktop_mouse_and_text",
 )
 LIVE_CHECKS = (
     "check_gemini_shortcut_and_processes", "check_mcp_configs", "check_agent_docs_match_rules",
     "check_bridge_setup_doctor", "check_runtime_bridge_service_and_locks",
     "check_no_plaintext_keys_on_disk", "check_background_browser",
-    "check_hidden_desktop",
+    "check_hidden_desktop", "check_hidden_mouse",
 )
 
 

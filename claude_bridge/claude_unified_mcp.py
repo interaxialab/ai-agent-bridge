@@ -396,15 +396,21 @@ async def desktop_snapshot(
 async def desktop_action(action: str, ref: Optional[str] = None, text: Optional[str] = None,
                          value: Optional[str] = None, keys: Optional[str] = None, app: Optional[str] = None,
                          window_id: Optional[str] = None, visible: bool = False,
-                         x: Optional[int] = None, y: Optional[int] = None) -> str:
+                         x: Optional[int] = None, y: Optional[int] = None,
+                         to_x: Optional[int] = None, to_y: Optional[int] = None, amount: Optional[int] = None,
+                         button: str = "left", double: bool = False) -> str:
     """
     Выполнить действие с элементом интерфейса или окном на ПК владельца (без перемещения мыши):
-    action: click, select, click_point, type_text, set_value, clear, press, launch, close_app, focus_window
+    action: click, select, click_point, scroll, drag, find_text, type_text, set_value, clear, press, launch, close_app,
+        focus_window
     ref: уникальный ID элемента из snapshot (напр. '@s8f3k2p9:e5')
-    text: текст для ввода (для type_text)
+    text: текст для ввода (для type_text) или надпись, которую найти (для find_text; без него — весь текст окна)
     value: значение для установки (для set_value) или пункт списка (для select)
     x, y: точка для click_point в пикселях последнего снимка окна (desktop_snapshot с include_screenshot); нужен window_id.
-        Только когда у элемента нет ref: click по ref надёжнее
+        Только когда у элемента нет ref: click по ref надёжнее. button='right' — правый клик (в ответе пункты меню с ref),
+        double=True — двойной
+    find_text: читает надписи с картинки окна (window_id) и даёт их x, y для click_point — если программа не показывает элементы
+    scroll: колёсико в окне window_id, amount делений (больше нуля — вниз), x, y — где; drag: из x, y в to_x, to_y
     keys: клавиши для press (напр. 'enter', 'ctrl+s', 'escape')
     app: имя программы для launch/close_app/focus_window (напр. 'notepad.exe', 'Gemini.exe')
     window_id: ID окна из desktop_list_windows (напр. 'w-133452') для focus_window и close_app (закрыть одно окно);
@@ -437,6 +443,11 @@ async def desktop_action(action: str, ref: Optional[str] = None, text: Optional[
             params["x"] = x
         if y is not None:
             params["y"] = y
+        params.update({k: v for k, v in (("to_x", to_x), ("to_y", to_y), ("amount", amount)) if v is not None})
+        if button != "left":
+            params["button"] = button
+        if double:
+            params["double"] = True
         res = await asyncio.to_thread(desktop_bridge.execute_desktop_action, action, **params)
         return json.dumps(res, ensure_ascii=False, indent=2)
     except Exception as e:
@@ -453,9 +464,9 @@ async def desktop_batch(
 ) -> str:
     """
     Выполнить серию действий десктопа (run_steps) за один вызов без лишних раундов:
-    каждый элемент steps — словарь с полем 'action' (click, select, click_point, set_value, type_text, clear,
+    каждый элемент steps — словарь с полем 'action' (click, select, click_point, scroll, drag, find_text, set_value, type_text, clear,
     press, launch, close_app, focus_window, wait, snapshot, screenshot) и нужными аргументами
-    (ref, value, text, keys, window_id, x, y, ms, delay_ms и т.д.). До 25 шагов и не дольше 60 с на весь пакет;
+    (ref, value, text, keys, window_id, x, y, to_x, to_y, amount, button, double, ms, delay_ms и т.д.). До 25 шагов и не дольше 60 с на весь пакет;
     вложенный run_steps и другие действия вне этого списка отклоняются.
     """
     try:

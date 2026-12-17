@@ -277,24 +277,71 @@ def press(hwnd: int, keys: str) -> None:
     run_on(NAME, send)
 
 
-def click_at(hwnd: int, x: int, y: int) -> None:
-    """Левый клик по точке (x, y) экрана в окне скрытого стола: сообщениями мыши самому внутреннему окну под точкой."""
+# Мышь: сообщения самому внутреннему окну под точкой; x, y — координаты экрана.
+
+def _mouse_target(hwnd: int, x: int, y: int) -> int:
+    import win32gui
+
+    target = hwnd
+    while True:
+        inner = win32gui.ChildWindowFromPointEx(target, win32gui.ScreenToClient(target, (x, y)), 0x0001 | 0x0004)
+        if not inner or inner == target:  # скрытые и прозрачные для мыши окна пропускаем
+            return target
+        target = inner
+
+
+def _point(x: int, y: int) -> int:
+    return (y & 0xFFFF) << 16 | (x & 0xFFFF)
+
+
+def click_at(hwnd: int, x: int, y: int, button: str = "left", double: bool = False) -> None:
+    """Клик левой или правой кнопкой, double — двойной."""
+    down, up, dbl, held = {"left": (0x201, 0x202, 0x203, 1), "right": (0x204, 0x205, 0x206, 2)}[button]
 
     def send() -> None:
         import win32gui
 
         u32 = ctypes.windll.user32
-        target = hwnd
-        while True:
-            inner = win32gui.ChildWindowFromPointEx(target, win32gui.ScreenToClient(target, (x, y)), 0x0001 | 0x0004)
-            if not inner or inner == target:  # скрытые и прозрачные для мыши окна пропускаем
-                break
-            target = inner
-        cx, cy = win32gui.ScreenToClient(target, (x, y))
-        pos = (cy & 0xFFFF) << 16 | (cx & 0xFFFF)
-        u32.PostMessageW(target, 0x200, 0, pos)
-        u32.PostMessageW(target, 0x201, 1, pos)
-        u32.PostMessageW(target, 0x202, 0, pos)
+        target = _mouse_target(hwnd, x, y)
+        pos = _point(*win32gui.ScreenToClient(target, (x, y)))
+        events = [(0x200, 0), (down, held), (up, 0)] + ([(dbl, held), (up, 0)] if double else [])
+        for msg, keys in events:
+            u32.PostMessageW(target, msg, keys, pos)
+
+    run_on(NAME, send)
+
+
+def wheel_at(hwnd: int, x: int, y: int, notches: int) -> None:
+    """Прокрутка колёсиком: notches > 0 — вниз."""
+
+    def send() -> None:
+        target = _mouse_target(hwnd, x, y)
+        for _ in range(abs(notches)):
+            ctypes.windll.user32.PostMessageW(target, 0x20A, ((-120 if notches > 0 else 120) & 0xFFFF) << 16, _point(x, y))
+            time.sleep(0.02)
+
+    run_on(NAME, send)
+
+
+def drag(hwnd: int, x: int, y: int, to_x: int, to_y: int) -> None:
+    """Нажать в (x, y), провести до (to_x, to_y), отпустить."""
+
+    def send() -> None:
+        import win32gui
+
+        post = ctypes.windll.user32.PostMessageW
+        target = _mouse_target(hwnd, x, y)  # программа «захватывает» мышь: всё получает окно, где нажали
+
+        def at(part: float) -> int:
+            return _point(*win32gui.ScreenToClient(target, (round(x + (to_x - x) * part), round(y + (to_y - y) * part))))
+
+        post(target, 0x200, 0, at(0))
+        post(target, 0x201, 1, at(0))
+        for i in range(1, 16):
+            time.sleep(0.02)
+            post(target, 0x200, 1, at(i / 15))
+        time.sleep(0.05)
+        post(target, 0x202, 0, at(1))
 
     run_on(NAME, send)
 

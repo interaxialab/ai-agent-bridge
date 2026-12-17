@@ -36,7 +36,7 @@ MAX_BATCH_TOTAL_MS = 60000
 # Действия, разрешённые в пакете. Вложенный run_steps и служебные методы (_...) запрещены:
 # иначе вложенность обходит MAX_BATCH_STEPS, а методы с результатом не-словарём роняют пакет.
 BATCH_ACTIONS = frozenset({
-    "click", "click_point", "select", "set_value", "type_text", "clear", "press", "launch", "close_app",
+    "click", "click_point", "scroll", "drag", "find_text", "select", "set_value", "type_text", "clear", "press", "launch", "close_app",
     "focus_window", "snapshot", "find", "list_windows", "list_apps",
     "wait", "sleep", "screenshot", "capture_window_screenshot",
 })
@@ -623,36 +623,158 @@ class DesktopBridge:
             time.sleep(0.2)
         return {"ok": False, "command": "select", "error": f"Пункт «{value}» не выбран, сейчас «{now}». Сделайте snapshot."}
 
-    def click_point(self, window_id: str, x: int, y: int) -> Dict[str, Any]:
-        """Кликает по точке окна без мыши; x, y — пиксели последнего снимка этого окна (снимок бывает уменьшен)."""
+    def _window_point(self, window_id: str, *points: tuple) -> tuple:
+        """Точки снимка окна → (окно, точки на экране, точки в окне). ValueError — почему нельзя."""
         import win32gui
 
         hwnd = _hwnd_of(window_id)
         shot = self._shots.get(hwnd)
         if not shot:
-            return {"ok": False, "command": "click-point", "error": "Сначала сделайте снимок этого окна (desktop_snapshot с "
-                    "include_screenshot=true и тем же window_id): координаты берутся с него"}
+            raise ValueError("Сначала сделайте снимок этого окна (desktop_snapshot с include_screenshot=true и тем же "
+                             "window_id) или найдите надпись через find_text: координаты берутся оттуда")
         width, height, shot_width = shot
         try:
             left, top, right, bottom = hd.run_on(hd.desktop_of(hwnd), lambda: win32gui.GetWindowRect(hwnd))
         except Exception as e:  # noqa: BLE001
-            return {"ok": False, "command": "click-point", "error": f"Окно {window_id} не найдено: {e}"}
+            raise ValueError(f"Окно {window_id} не найдено: {e}") from e
         if (right - left, bottom - top) != (width, height):
-            return {"ok": False, "command": "click-point", "error": "Размер окна изменился после снимка; сделайте новый"}
+            raise ValueError("Размер окна изменился после снимка; сделайте новый")
         scale = width / shot_width
-        px, py = int((x + 0.5) * scale), int((y + 0.5) * scale)
-        if x < 0 or y < 0 or px >= width or py >= height:
-            return {"ok": False, "command": "click-point", "error": f"Точка {x},{y} вне окна"}
+        screen, inner = [], []
+        for x, y in points:
+            px, py = int((x + 0.5) * scale), int((y + 0.5) * scale)
+            if x < 0 or y < 0 or px >= width or py >= height:
+                raise ValueError(f"Точка {x},{y} вне окна")
+            screen.append((left + px, top + py))
+            inner.append((px, py))
         hidden = self._hidden_hwnd(window_id=window_id)
         self._last_hidden, self._screen_used = hidden, not hidden
-        if not hidden:
-            res = self.run_command(["mouse-click", "--window-id", f"w-{hwnd}", "--window-xy", f"{px},{py}"])
-            return {**res, "note": "Нажат элемент под точкой. Холсту (canvas) сама точка так не передаётся — проверьте snapshot."}
+        return hwnd, screen, inner, bool(hidden)
+
+    ONLY_HIDDEN = ("Это действие работает только с окнами скрытого стола: на экране оно мешало бы владельцу. "
+                   "Запустите свою копию программы через launch")
+
+    def click_point(self, window_id: str, x: int, y: int, button: str = "left", double: bool = False) -> Dict[str, Any]:
+        """Кликает по точке окна без мыши; x, y — пиксели последнего снимка этого окна (снимок бывает уменьшен)."""
+        out: Dict[str, Any] = {"ok": False, "command": "click-point"}
+        if button not in ("left", "right"):
+            return {**out, "error": "button: left или right"}
         try:
-            hd.click_at(hwnd, left + px, top + py)
+            hwnd, [(sx, sy)], [(px, py)], hidden = self._window_point(window_id, (x, y))
+            if not hidden:
+                if button != "left" or double:
+                    return {**out, "error": self.ONLY_HIDDEN}
+                res = self.run_command(["mouse-click", "--window-id", f"w-{hwnd}", "--window-xy", f"{px},{py}"])
+                return {**res, "note": "Нажат элемент под точкой. Холсту (canvas) сама точка так не передаётся — проверьте snapshot."}
+            before = {i["name"] for i in self._menu_items(hwnd, False)[1]} if button == "right" else set()
+            hd.click_at(hwnd, sx, sy, button, double)
         except Exception as e:  # noqa: BLE001
-            return {"ok": False, "command": "click-point", "error": str(e)}
-        return {"ok": True, "command": "click-point", "desktop": "hidden", "note": "Проверьте результат через snapshot."}
+            return {**out, "error": str(e)}
+        out = {"ok": True, "command": "click-point", "desktop": "hidden", "note": "Проверьте результат через snapshot."}
+        if button == "right":
+            menu = self._open_menu(hwnd, before)
+            out.update({"menu": menu, "note": "Открылось меню: выберите пункт через click по ref или закройте press escape."}
+                       if menu else {"note": "Меню не видно; проверьте снимком окна."})
+        return out
+
+    def _menu_items(self, hwnd: int, surface: bool) -> tuple:
+        """(ответ snapshot, пункты меню с ref) окна скрытого стола; surface — только всплывшее меню Windows."""
+        res = self.run_command(["snapshot", "--window-id", f"w-{hwnd}", *(["--surface", "menu"] if surface else [])],
+                               desktop=hd.NAME)
+        items, todo = [], [(res.get("data") or {}).get("tree") or {}] if res.get("ok") else []
+        while todo:
+            node = todo.pop(0)
+            todo[:0] = node.get("children") or []
+            if str(node.get("role") or "").startswith("menuitem") and node.get("ref_id") and node.get("name"):
+                items.append({"ref": node["ref_id"], "name": node["name"],
+                              **({"disabled": True} if "disabled" in (node.get("states") or []) else {})})
+        return res, items
+
+    def _open_menu(self, hwnd: int, before: set) -> List[Dict[str, Any]]:
+        """Пункты меню, появившегося после правого клика; before — названия пунктов, которые были и до него."""
+        for _ in range(4):
+            time.sleep(0.3)
+            for surface in (True, False):  # меню, нарисованное самой программой, видно только в общем дереве окна
+                res, items = self._menu_items(hwnd, surface)
+                items = [i for i in items if surface or i["name"] not in before]
+                if items:
+                    self._remember_refs(res, hwnd)
+                    return items
+        return []
+
+    def scroll(self, window_id: str, amount: int = 3, x: Optional[int] = None, y: Optional[int] = None) -> Dict[str, Any]:
+        """Прокручивает колёсиком: amount > 0 — вниз, < 0 — вверх; x, y — где (по умолчанию середина окна)."""
+        out: Dict[str, Any] = {"ok": False, "command": "scroll"}
+        try:
+            amount = max(-50, min(50, int(amount)))
+            if not amount:
+                return {**out, "error": "amount: на сколько делений прокрутить (больше нуля — вниз, меньше — вверх)"}
+            if x is None or y is None:
+                self._ensure_shot(window_id)
+                width, height, shot_width = self._shots[_hwnd_of(window_id)]
+                x, y = shot_width // 2, int(height * shot_width / width) // 2
+            hwnd, [(sx, sy)], _inner, hidden = self._window_point(window_id, (x, y))
+            if not hidden:
+                return {**out, "error": self.ONLY_HIDDEN}
+            hd.wheel_at(hwnd, sx, sy, amount)
+            time.sleep(0.6)  # прокрутка плавная: иначе снимок застанет её на середине
+        except Exception as e:  # noqa: BLE001
+            return {**out, "error": str(e)}
+        return {"ok": True, "command": "scroll", "desktop": "hidden", "note": "Старые ref и координаты устарели: сделайте snapshot."}
+
+    def drag(self, window_id: str, x: int, y: int, to_x: int, to_y: int) -> Dict[str, Any]:
+        """Перетаскивает мышью внутри окна из (x, y) в (to_x, to_y): ползунки, холст, выделение текста."""
+        out: Dict[str, Any] = {"ok": False, "command": "drag"}
+        try:
+            hwnd, [(x1, y1), (x2, y2)], _inner, hidden = self._window_point(window_id, (x, y), (to_x, to_y))
+            if not hidden:
+                return {**out, "error": self.ONLY_HIDDEN}
+            hd.drag(hwnd, x1, y1, x2, y2)
+        except Exception as e:  # noqa: BLE001
+            return {**out, "error": str(e)}
+        return {"ok": True, "command": "drag", "desktop": "hidden", "note": "Проверьте результат через snapshot."}
+
+    def _ensure_shot(self, window_id: str) -> None:
+        """Размер окна для координат, если снимка ещё не было: как у снимка по умолчанию (ширина до 1280)."""
+        import win32gui
+
+        hwnd = _hwnd_of(window_id)
+        left, top, right, bottom = hd.run_on(hd.desktop_of(hwnd), lambda: win32gui.GetWindowRect(hwnd))
+        size = (right - left, bottom - top)
+        if self._shots.get(hwnd, ())[:2] != size:
+            self._shots[hwnd] = (*size, min(size[0], 1280))
+
+    def find_text(self, window_id: str, text: str = "") -> Dict[str, Any]:
+        """Читает надписи с картинки окна; text — найти конкретную. x, y в ответе — середина надписи для click_point."""
+        import window_text
+        from PIL import Image
+
+        out: Dict[str, Any] = {"ok": False, "command": "find-text"}
+        shot: Dict[str, Any] = {}
+        try:
+            self._ensure_shot(window_id)
+            hwnd = _hwnd_of(window_id)
+            base = self._shots[hwnd]
+            shot = self.capture_window_screenshot(window_id=window_id, max_width=0)  # в полном размере, чтобы прочитать мелкое
+            if not shot.get("ok"):
+                return {**shot, "command": "find-text"}
+            if self._shots[hwnd][:2] != base[:2]:
+                base = (*self._shots[hwnd][:2], min(self._shots[hwnd][0], 1280))
+            self._shots[hwnd] = base  # координаты — как на обычном снимке этого окна
+            with Image.open(shot["screenshot_path"]) as image:
+                passes = window_text.read(image)
+            found = window_text.locate(passes, text) if text.strip() else window_text.all_text(passes)
+        except Exception as e:  # noqa: BLE001
+            return {**out, "error": str(e)}
+        finally:
+            if shot.get("screenshot_path"):
+                Path(shot["screenshot_path"]).unlink(missing_ok=True)
+        ratio = base[2] / base[0]
+        items = [{"text": b["text"], "x": int((b["x"] + b["w"] / 2) * ratio), "y": int((b["y"] + b["h"] / 2) * ratio),
+                  **({"approx": True} if b.get("approx") else {})} for b in found]
+        if text.strip() and not items:
+            return {**out, "error": f"Надписи «{text}» на окне не видно. Без text вернётся весь текст окна"}
+        return {"ok": True, "command": "find-text", "window_id": window_id, "total": len(items), "items": items[:200]}
 
     def set_value(self, ref: str, value: str) -> Dict[str, Any]:
         """Устанавливает значение поля ввода (быстрее и надежнее набора)."""
@@ -1115,7 +1237,7 @@ def execute_desktop_action(action: str, **kwargs) -> Dict[str, Any]:
     if not handler or not callable(handler):
         return {
             "ok": False,
-            "error": f"Неизвестное действие: '{action}'. Доступны: status, list_apps, list_windows, snapshot, find, click, click_point, select, set_value, type_text, clear, press, launch, close_app, focus_window, clipboard_get, clipboard_set"
+            "error": f"Неизвестное действие: '{action}'. Доступны: status, list_apps, list_windows, snapshot, find, click, click_point, scroll, drag, find_text, select, set_value, type_text, clear, press, launch, close_app, focus_window, clipboard_get, clipboard_set"
         }
     try:
         sig = inspect.signature(handler)
