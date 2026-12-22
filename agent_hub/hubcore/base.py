@@ -21,4 +21,4 @@ class HubError(RuntimeError):
     pass
 
 
-ANTIGRAVITY_MODEL = "gemini-4-neon-high"  # основная модель Jio; запасная Hydrogen XHigh выбирает antigravity_client
+ANTIGRAVITY_MODEL = "gemini-helium-xhigh"  # основная модель Jio; список на выбор — rules.json → jio_models

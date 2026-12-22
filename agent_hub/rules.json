@@ -38,11 +38,24 @@
   "models": {
     "antigravity": {
       "provider": "antigravity",
-      "model": "gemini-4-neon-high"
+      "model": "gemini-helium-xhigh"
     },
     "hermes": {
       "provider": "gemini",
       "model": "gemini-3.5-flash-lite"
+    }
+  },
+  "_jio_models": "Модели Antigravity Jio. default — для всех задач; choices — модель и когда она нужна: агент указывает её в model и пишет model_reason. min_left — доля лимита, ниже которой доступна только основная. Лимиты Gemini и Claude отдельные.",
+  "jio_models": {
+    "default": "gemini-helium-xhigh",
+    "fallback": "gemini-4-hydrogen-xhigh",
+    "min_left": 0.15,
+    "reason_min_chars": 20,
+    "choices": {
+      "gemini-4-neon-high": "сложное рассуждение: трудная отладка, доказательство, архитектура, когда основная ошиблась или заведомо не справится",
+      "gemini-4-neon-xhigh": "самое сложное и редкое: аудит безопасности боевого кода, задача, с которой не справилась Neon High; тратит лимит быстрее всех",
+      "claude-sonnet-5-5-high": "отдельный лимит: когда лимит Gemini кончился, а ждать нельзя, или нужен независимый взгляд другой модели",
+      "claude-opus-5-5-high": "отдельный лимит, самая сильная из Claude: сложная правка кода или спорный вывод, где ошибка дорого стоит"
     }
   },
   "max_depth": 3,
@@ -54,7 +67,7 @@
       "antigravity": [
         {
           "provider": "antigravity",
-          "model": "gemini-4-neon-high"
+          "model": "gemini-helium-xhigh"
         }
       ],
       "hermes": [
@@ -122,7 +135,7 @@
     "antigravity": [
       {
         "provider": "antigravity",
-        "model": "gemini-4-neon-high"
+        "model": "gemini-helium-xhigh"
       }
     ],
     "hermes": [

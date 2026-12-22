@@ -2192,7 +2192,7 @@ def check_antigravity_hydrogen_xhigh() -> list[str]:
     import hub
     import hub_app
 
-    expected_model = "gemini-4-neon-high"
+    expected_model = "gemini-helium-xhigh"
     fallback_model = "gemini-4-hydrogen-xhigh"
     if antigravity_client.JIO_MODEL != expected_model or antigravity_client.HYDROGEN_XHIGH_MODEL != fallback_model:
         errors.append(f"JIO_MODEL={antigravity_client.JIO_MODEL!r}, ожидалось {expected_model!r}")
@@ -2215,8 +2215,8 @@ def check_antigravity_hydrogen_xhigh() -> list[str]:
 
     for fn in (claude_unified_mcp.ask_antigravity, claude_unified_mcp.delegate_task):
         p = inspect.signature(fn).parameters["model"]
-        if p.default != expected_model or get_args(p.annotation) != (expected_model, fallback_model):
-            errors.append(f"{fn.__name__}.model допускает/по умолчанию не {expected_model!r}: default={p.default!r}, ann={p.annotation!r}")
+        if p.default is not None or "model_reason" not in inspect.signature(fn).parameters:
+            errors.append(f"{fn.__name__}: без model должна работать основная модель, с model — нужен model_reason")
 
     with tempfile.TemporaryDirectory() as tmpdir, patch.object(antigravity_client, "LANG_SERVER_EXE", sys.executable):
         tmp = Path(tmpdir)
@@ -2360,7 +2360,7 @@ def check_antigravity_hydrogen_xhigh() -> list[str]:
              patch.object(hub.owner("LOG_DIR"), "LOG_DIR", str(tmp / "log")), \
              patch.object(hub.owner("MSG_DIR"), "MSG_DIR", str(tmp / "msg")), \
              patch.object(hub.owner("ACTIVE_DIR"), "ACTIVE_DIR", str(tmp / "active")):
-            res = asyncio.run(hub.ask("antigravity", "ping", sender="owner", model="flash"))
+            res = asyncio.run(hub.ask("antigravity", "ping", sender="owner"))
             if res != "HUB_OK" or mock_sub.call_args.args[1] != expected_model:
                 errors.append(f"hub.ask передал неверную модель в run_subagent_ex: res={res!r}, args={mock_sub.call_args}")
 
@@ -2618,7 +2618,7 @@ def check_antigravity_hydrogen_xhigh() -> list[str]:
                                               "model": fallback_model, "content": "OK_LAUNCH_FB"}])
         rec = []
         try:
-            out, used = _run_ex("conv-launch-fb", record=rec, fail_first="RESOURCE_EXHAUSTED: quota exceeded for gemini-4-neon-high")
+            out, used = _run_ex("conv-launch-fb", record=rec, fail_first="RESOURCE_EXHAUSTED: quota exceeded for gemini-helium-xhigh")
         except RuntimeError as exc:
             out, used = f"ошибка: {exc}", None
         models_tried = [next((a for a in c if a.startswith("--model=")), "без --model") for c in rec]
@@ -3245,6 +3245,121 @@ def check_bridge_setup_sandbox() -> list[str]:
         return [f"bridge_setup в песочнице: {(res.stderr or res.stdout).strip()[-800:]}"]
     print("[PASS] bridge_setup: доктор ловит порчу всех точек, install чинит и не трогает чужое")
     return []
+
+
+def check_jio_models_and_quota() -> list[str]:
+    """Модель Jio: основная без вопросов, другая — с причиной и при живом лимите; пустой лимит — отказ сразу."""
+    from unittest.mock import patch
+
+    import antigravity_client as ac
+    import hub
+    import jio_models as jm
+
+    errors: list[str] = []
+    rules = json.loads((HUB_DIR / "rules.json").read_text(encoding="utf-8"))
+    s = jm.settings(rules)
+    strong, claude = "gemini-4-neon-high", "claude-sonnet-5-5-high"
+    why = "Helium дважды ошибся в этой задаче, нужна трудная отладка"
+    if s["default"] != "gemini-helium-xhigh" or hub.ANTIGRAVITY_MODEL != s["default"] or ac.JIO_MODEL != s["default"]:
+        errors.append(f"основная модель Jio: rules={s['default']}, hub={hub.ANTIGRAVITY_MODEL}, client={ac.JIO_MODEL}")
+
+    def q(g5, gw, c5=1.0, cw=1.0):  # ответ Antigravity; нулевой остаток он присылает без числа
+        def b(i, left):
+            return {"bucketId": i, "resetTime": "2030-01-01T10:00:00Z", **({"remainingFraction": left} if left else {})}
+        return jm.parse_quota({"response": {"groups": [{"buckets": [b("gemini-weekly", gw), b("gemini-5h", g5)]},
+                                                       {"buckets": [b("3p-weekly", cw), b("3p-5h", c5)]}]}})
+
+    def refused(fn, *a, **kw) -> str:
+        try:
+            fn(*a, **kw)
+            return ""
+        except jm.ModelChoiceError as exc:
+            return str(exc)
+
+    if jm.check_choice(None, None, rules=rules) is not None or jm.check_choice(s["default"], None, rules=rules) is not None:
+        errors.append("основная модель не должна требовать причины")
+    if jm.check_choice(strong, why, rules=rules) != strong or jm.check_choice(strong, None, need_reason=False, rules=rules) != strong:
+        errors.append("модель с причиной (или от человека) должна приниматься")
+    for m, r in ((strong, None), (strong, "важно"), ("gemini-3-flash", why)):
+        if not refused(jm.check_choice, m, r, rules=rules):
+            errors.append(f"выбор должен быть отклонён: {m}, причина {r!r}")
+
+    for quota, model, ok in ((q(1, 1), None, True), (q(0, .46), None, False), (q(.5, 0), None, False), (q(.1, .9), None, True),
+                             (q(.1, .9), strong, False), (q(.5, .5), strong, True), (q(0, .46), claude, True),
+                             (q(1, 1, 0), claude, False), (None, strong, True)):
+        text = refused(jm.check_budget, model, quota, rules)
+        if bool(text) is ok:
+            errors.append(f"check_budget({model}, {quota}) → {text or 'разрешено'}")
+        if text and hub.failures.classify(text).kind != "quota":
+            errors.append(f"отказ по лимиту не распознан как quota: {text}")
+    if claude not in (jm.exhausted_text(q(0, .4), jm.GEMINI, rules) or "") \
+            or claude in (jm.exhausted_text(q(0, .4, 0), jm.GEMINI, rules) or ""):
+        errors.append("при пустом лимите Gemini подсказывать Claude нужно, только если его лимит свободен")
+    if ac._model_problem({"m": {"quotaInfo": {"resetTime": "2030-01-01T10:00:00Z"}}}, "m") is None:
+        errors.append("quotaInfo без remainingFraction — это нулевой остаток")
+    rep = jm.report(q(0, .46), True, rules)
+    if "5 часов 0%" not in rep or "неделя 46%" not in rep or strong not in rep:
+        errors.append(f"jio_quota: {rep}")
+    for text in (jm.report(None, True, rules), jm.report(None, False, rules)):
+        if s["default"] not in text:
+            errors.append("jio_quota без связи с Jio не должен падать")
+
+    with tempfile.TemporaryDirectory() as td:
+        tmp = Path(td)
+        dirs = [patch.object(hub.owner(n), n, str(tmp / n)) for n in ("LOG_DIR", "MSG_DIR", "ACTIVE_DIR")]
+        for p in dirs:
+            p.start()
+        try:
+            def ask(used, **kw):
+                with patch.object(ac, "run_subagent_ex", return_value=("ОТВЕТ", used)) as run:
+                    try:
+                        return asyncio.run(hub.ask("antigravity", "задача", depth=1, **kw)), run
+                    except hub.HubError as exc:
+                        return f"отказ: {exc}", run
+            out, run = ask(strong, sender="claude", model=strong, model_reason=why)
+            if out != "ОТВЕТ" or run.call_args.args[1] != strong:
+                errors.append(f"hub.ask не передал выбранную модель: {out}, {run.call_args}")
+            out, run = ask(s["default"], sender="claude", model=strong, model_reason=why)
+            if "недоступна, ответила" not in out:
+                errors.append("замена выбранной модели должна быть видна в ответе")
+            for sender, want in (("claude", False), ("antigravity_main", False), ("owner", True)):
+                out, run = ask(strong, sender=sender, model=strong)
+                if run.called is not want:
+                    errors.append(f"модель без причины от {sender}: {out}")
+            out, run = ask(strong, sender="claude", model=strong, model_reason=why, conversation_id="c1")
+            if run.called or "не меняется" not in out:
+                errors.append("в существующем чате модель менять нельзя")
+            log = "".join(f.read_text(encoding="utf-8") for f in (tmp / "LOG_DIR").glob("*.jsonl"))
+            if why not in log:
+                errors.append("причина выбора модели не попала в журнал")
+        finally:
+            for p in dirs:
+                p.stop()
+
+        # Запуск при пустом лимите не создаёт чат; лимит кончился посреди задачи — отказ, а не ожидание до конца срока
+        env = {"ANTIGRAVITY_LS_ADDRESS": "127.0.0.1:1", "ANTIGRAVITY_CSRF_TOKEN": "t"}
+        clock = [1000.0]
+        with patch.object(ac, "ensure_jio_running", return_value=env), patch.object(ac, "LANG_SERVER_EXE", sys.executable), \
+             patch.object(ac, "_read_model_catalog", return_value=None), patch.object(ac, "JIO_APP_DATA_DIR", td), \
+             patch.object(ac, "_start_conversation", return_value=("c9", s["default"])) as start, \
+             patch.object(ac, "time", types.SimpleNamespace(time=lambda: clock[0], sleep=lambda d: clock.__setitem__(0, clock[0] + d))):
+            with patch.object(jm, "read_quota", return_value=q(0, .4)):
+                if not refused(ac.run_subagent_ex, "x") or start.called:
+                    errors.append("при пустом лимите чат создавать нельзя")
+            with patch.object(jm, "read_quota", side_effect=[q(.2, .4), q(0, .4)]):
+                text = refused(ac.run_subagent_ex, "x", timeout=1500)
+                if "c9" not in text or clock[0] - 1000 > 200:
+                    errors.append(f"лимит кончился в середине: {text!r}, прошло {clock[0] - 1000:.0f} с")
+            with patch.object(jm, "read_quota", return_value=q(1, 1)):
+                try:
+                    ac.run_subagent_ex("x", timeout=300)
+                    errors.append("истёкшее ожидание без ответа не должно считаться ответом")
+                except RuntimeError as exc:
+                    if hub.failures.classify(str(exc)).kind != "timeout":
+                        errors.append(f"ожидание без ответа: {exc}")
+    if not errors:
+        print("[PASS] модели Jio: основная Helium, выбор с причиной, лимиты, отказ без пустого ожидания")
+    return errors
 
 
 def check_onboarding_and_rights() -> list[str]:
@@ -4337,7 +4452,7 @@ FAST_CHECKS = (
     "check_py_compile", "check_hub_rules_and_routing", "check_clients_and_mcp_signatures",
     "check_antigravity_hydrogen_xhigh", "check_dom_bridges", "check_argon_failover_and_questions",
     "check_bridge_tab_models_cooldown_recursion", "check_free_tier_accounts", "check_no_secrets_in_git",
-    "check_no_hardcoded_paths", "check_jio_idle_rule", "check_bridge_setup_sandbox", "check_onboarding_and_rights",
+    "check_no_hardcoded_paths", "check_jio_idle_rule", "check_bridge_setup_sandbox", "check_onboarding_and_rights", "check_jio_models_and_quota",
     "check_bridge_runtime_and_control", "check_journal_chain_retention_alerts", "check_agent_registry_plugin",
     "check_reliability_failures_restart_orphans",
     "check_security_store_and_routing", "check_google_ui_december_2026",

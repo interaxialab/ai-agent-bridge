@@ -13,8 +13,8 @@ def main():
     parser.add_argument("prompt", help="Текст задачи/промпта")
     parser.add_argument("--target", choices=["antigravity", "argon", "chat", "auto"], default="auto",
                         help="Целевой исполнитель (antigravity, argon, chat или auto)")
-    parser.add_argument("--model", choices=list(antigravity_client.JIO_MODEL_ORDER), default=antigravity_client.JIO_MODEL,
-                        help="Модель Antigravity Jio: gemini-4-neon-high (по умолчанию) или gemini-4-hydrogen-xhigh; вторая — запасная")
+    parser.add_argument("--model", choices=list(antigravity_client.JIO_CHOICES), default=antigravity_client.JIO_MODEL,
+                        help="Модель Antigravity Jio: по умолчанию основная из rules.json → jio_models")
     parser.add_argument("--account", type=int, default=None,
                         help="Индекс аккаунта для Gemini Argon (по умолчанию активный с подпиской из rules.json)")
 

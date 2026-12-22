@@ -38,7 +38,7 @@ def _ask_antigravity(prompt: str, depth: int, timeout: int, conversation_id: Opt
 
 
 def _call(c: Call, model_cfg=None) -> str:
-    model = (model_cfg or {}).get("model") or _base.ANTIGRAVITY_MODEL
+    model = c.model or (model_cfg or {}).get("model") or _base.ANTIGRAVITY_MODEL
     return _ask_antigravity(c.prompt, c.depth, c.timeout, c.conversation_id, model, c.project_id,
                                 c.new_chat, meta=c.meta)
 
@@ -50,4 +50,4 @@ def _label(c: Call) -> str:
 AGENT = Agent(name="antigravity", kind="direct", call=_call, label=_label, order=10,
               aliases=("antigravity_jio", "antigravity-jio"),
               title="Antigravity (Jio)", app_kind="агент · код", color="#10b981",
-              description="Antigravity Jio (рабочий субагент под аккаунтом Jio с подпиской, Gemini 4 Neon High, запасная — Hydrogen XHigh): код и поиск по репозиторию, ревью PR, аудит безопасности, планы и промты исполнителям, проверка физики и математики, ресерч, тест интерфейса, ревью роликов, координация агентов (роли — role в ask_agent).")
+              description="Antigravity Jio (рабочий субагент под аккаунтом Jio с подпиской, основная модель — Gemini Helium XHigh, другие — параметром model с причиной): код и поиск по репозиторию, ревью PR, аудит безопасности, планы и промты исполнителям, проверка физики и математики, ресерч, тест интерфейса, ревью роликов, координация агентов (роли — role в ask_agent).")

@@ -123,6 +123,7 @@ _ASK_AGENT_DOC = (
     "cwd: папка, в которой агент будет работать (по умолчанию его папка в agent_hub/work).\n"
     "save_as: имя файла для результата Аргона или видео Flow.\n"
     "role: только для antigravity — роль Jio: reviewer (ревью PR, вердикт), security (аудит безопасности по исходникам), architect (план и промты исполнителям), methodist (проверка физики и математики), researcher (ресерч с источниками), qa (тест интерфейса), video_review (ревью роликов), orchestrator (раздать подзадачам агентам и собрать итог).\n"
+    + hub.jio_model_help() + "\n"
     "Если задача занимает дольше 2 минут, инструмент вернёт task_id — вызывай wait_agent_task(task_id), пока агент не закончит."
 )
 
@@ -130,10 +131,13 @@ _ASK_AGENT_DOC = (
 @mcp.tool(description=_ASK_AGENT_DOC)
 async def ask_agent(to: Target, prompt: str, cwd: Optional[str] = None, save_as: Optional[str] = None,
                     aspect_ratio: Literal["9:16", "16:9", "1:1"] = "9:16", timeout: int = 900,
-                    role: Optional[str] = None) -> str:
+                    role: Optional[str] = None, model: Optional[str] = None,
+                    model_reason: Optional[str] = None) -> str:
     """Описание инструмента — _ASK_AGENT_DOC (из реестра агентов)."""
     if not SENDER:
         return "Мост не настроен: не задан HUB_SENDER."
+    if model and hub._canon(to) != "antigravity":
+        return "Отказ моста: параметры model и model_reason есть только у antigravity (Antigravity Jio)."
     _prune_finished_tasks()
     task_id = uuid.uuid4().hex[:8]
     coro = hub.ask(
@@ -145,6 +149,8 @@ async def ask_agent(to: Target, prompt: str, cwd: Optional[str] = None, save_as:
         aspect_ratio=aspect_ratio,
         timeout=timeout,
         role=role,
+        model=model,
+        model_reason=model_reason,
     )
     task = asyncio.create_task(coro)
     _TASKS[task_id] = {
@@ -154,6 +160,12 @@ async def ask_agent(to: Target, prompt: str, cwd: Optional[str] = None, save_as:
         "timeout": int(timeout or 900),
     }
     return await _await_task_slice(task_id, min(int(timeout or 900), MCP_WAIT_CHUNK_SECONDS))
+
+
+@mcp.tool()
+async def jio_quota() -> str:
+    """Лимиты Antigravity Jio (5 часов и неделя), когда они сбросятся и какие модели можно выбрать. Лимиты не тратит."""
+    return await asyncio.to_thread(hub.jio_quota)
 
 
 @mcp.tool()

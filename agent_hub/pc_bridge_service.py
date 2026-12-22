@@ -444,8 +444,11 @@ class BridgeRequestHandler(http.server.BaseHTTPRequestHandler):
                     ask_kw["role"] = body["role"]
 
             model = body.get("model")
-            if target in ("antigravity", "antigravity_jio", "antigravity-jio") and not chain:
-                model = "gemini-4-hydrogen-xhigh"
+            if hub._canon(target) == "antigravity" and not chain and \
+                    (ask_kw.get("conversation_id") or model not in hub.load_rules().get("jio_models", {}).get("choices", {})):
+                model = None  # приложения шлют свои названия моделей — берём основную
+            if body.get("model_reason"):
+                ask_kw["model_reason"] = str(body["model_reason"])
             effort = body.get("effort") or body.get("reasoning")
             if model:
                 ask_kw["model"] = model

@@ -16,6 +16,8 @@ import sys as _bsys, os as _bos  # корень мостов — для bridge_c
 _bsys.path.insert(0, _bos.path.dirname(_bos.path.dirname(_bos.path.abspath(__file__))))
 import bridge_config as cfg  # noqa: E402
 import hidden_desktop  # noqa: E402
+_bsys.path.insert(0, str(cfg.CLAUDE_BRIDGE_DIR))
+import jio_models  # noqa: E402
 JIO_BIN_DIR = str(cfg.JIO_BIN_DIR)
 JIO_APP_DATA_DIR = str(cfg.JIO_APP_DATA_DIR)
 JIO_START_SCRIPT = str(cfg.JIO_START_SCRIPT)
@@ -28,15 +30,13 @@ ALLOWED_HYDROGEN_XHIGH_MODELS = (
     "gemini-4-hydrogen-xhigh",
     "gemini-4-hydrogen-tiered-xhigh",
 )
-# С 2026-12-13 в Jio аккаунт с платной подпиской: основная модель — Gemini 4 Neon (High),
-# запасная — Hydrogen XHigh (если Neon нет в каталоге или кончилась квота). Flash и Pro — никогда.
-NEON_HIGH_MODEL = "gemini-4-neon-high"
-JIO_MODEL = NEON_HIGH_MODEL
-JIO_MODEL_ORDER = (NEON_HIGH_MODEL, HYDROGEN_XHIGH_MODEL)
-JIO_OBSERVED_MODELS = {
-    NEON_HIGH_MODEL: (NEON_HIGH_MODEL,),
-    HYDROGEN_XHIGH_MODEL: ALLOWED_HYDROGEN_XHIGH_MODELS,
-}
+# Модели — rules.json → jio_models: основная (Helium XHigh), запасная (её нет в каталоге) и те, что агент
+# выбирает сам с причиной. Других моделей мост не запускает и ответы от них не принимает.
+_JIO_SETTINGS = jio_models.settings()
+JIO_MODEL = _JIO_SETTINGS["default"]
+JIO_MODEL_ORDER = (JIO_MODEL, _JIO_SETTINGS["fallback"])
+JIO_CHOICES = tuple(dict.fromkeys(JIO_MODEL_ORDER + tuple(_JIO_SETTINGS["choices"])))
+STALL_CHECK_S = 120  # столько тишины в журнале — повод спросить, не кончился ли лимит
 # Ошибки запуска, после которых имеет смысл другая модель из JIO_MODEL_ORDER (квота, модель недоступна).
 # Ошибки самого language_server (не поднялся, нет прав) на другую модель не переключают.
 _MODEL_LAUNCH_ERROR_RE = re.compile(
@@ -389,13 +389,19 @@ def _collect_session_artifacts(conv_id: str, start_time: float) -> str:
     return ""
 
 class _ModelPolicyError(RuntimeError):
-    """Нарушение требования работать только на Neon High (или запасной Hydrogen XHigh)."""
+    """Нет разрешённой модели, на которой можно выполнить задачу, или ответила другая модель."""
+
+
+def observed_names(model: str) -> Tuple[str, ...]:
+    """Как модель может подписать ответ: gemini-helium-xhigh или gemini-helium-tiered-xhigh."""
+    base, _, level = model.rpartition("-")
+    return (model, f"{base}-tiered-{level}")
 
 
 def jio_model_order(model: Optional[str] = None) -> Tuple[str, ...]:
     """Порядок моделей для субагента Jio. Явно запрошенная разрешённая модель идёт первой,
     любая другая (flash, pro, …) игнорируется: даунгрейд через мост невозможен."""
-    if model in JIO_MODEL_ORDER:
+    if model in JIO_CHOICES:
         return (model,) + tuple(m for m in JIO_MODEL_ORDER if m != model)
     return JIO_MODEL_ORDER
 
@@ -430,10 +436,11 @@ def _model_problem(models: dict, model: str) -> Optional[str]:
     if not isinstance(info, dict):
         return f"модели {model} нет в каталоге Antigravity Jio"
     quota = info.get("quotaInfo")
-    if isinstance(quota, dict) and "remainingFraction" in quota:
+    if isinstance(quota, dict) and quota:
         try:
-            if float(quota["remainingFraction"]) <= 0:
-                return f"квота {model} исчерпана (сброс: {quota.get('resetTime') or 'неизвестно'})"
+            # Нулевой остаток приходит без числа: только resetTime.
+            if float(quota.get("remainingFraction") or 0) <= 0:
+                return f"квота {model} исчерпана (quota; сброс: {quota.get('resetTime') or 'неизвестно'})"
         except (TypeError, ValueError):
             pass
     return None
@@ -456,7 +463,7 @@ def jio_launch_order(env: Dict[str, str], model: Optional[str] = None) -> Tuple[
     if not ok:
         raise _ModelPolicyError(
             "Нет доступной модели для Antigravity Jio: " + "; ".join(reasons)
-            + " (переключение на Flash или другие модели запрещено)."
+            + " (на модели не из списка мост не переключается)."
         )
     return tuple(ok)
 
@@ -551,12 +558,16 @@ def _start_conversation(env: Dict[str, str], prompt: str, order: Tuple[str, ...]
     raise RuntimeError(f"Ошибка запуска agentapi new-conversation: {last_err}")
 
 
+def _partial(text: str) -> str:
+    return f"\n\nПоследнее сообщение:\n{text.strip()[:3000]}" if text else ""
+
+
 def run_subagent_ex(prompt: str, model: str = JIO_MODEL, timeout: int = 600,
                     idle_timeout: Optional[int] = None, project_id: Optional[str] = None) -> Tuple[str, str]:
     """
     Порождает изолированного субагента Antigravity Jio и ждёт его финального ответа.
-    Модель — Gemini 4 Neon (High), запасная — Hydrogen XHigh (нет в каталоге, кончилась квота
-    или agentapi отказал по модели); Flash и Pro — никогда.
+    Модель — основная из jio_models (Helium XHigh) или выбранная из списка; если её нет в каталоге или
+    agentapi отказал — следующая из jio_model_order. Лимит кончился — отказ сразу, без ожидания.
     Возвращает (ответ, модель, на которой реально работал субагент).
     """
     if idle_timeout is None:
@@ -570,9 +581,12 @@ def run_subagent_ex(prompt: str, model: str = JIO_MODEL, timeout: int = 600,
     if project_id:
         env["ANTIGRAVITY_PROJECT_ID"] = project_id  # новый чат — в выбранном проекте
 
+    quota = jio_models.read_quota(env)
+    if quota:  # сводка точнее каталога: видны оба окна лимита и время сброса
+        jio_models.check_budget(model if model in JIO_CHOICES else None, quota)
     order = jio_launch_order(env, model)
     conv_id, selected_model = _start_conversation(env, prompt, order, app_dir)
-    allowed_observed = JIO_OBSERVED_MODELS[selected_model]
+    allowed_observed = observed_names(selected_model)
 
     start_time = time.time()
     last_activity_time = time.time()
@@ -580,6 +594,7 @@ def run_subagent_ex(prompt: str, model: str = JIO_MODEL, timeout: int = 600,
     checked = 0
     last_content = ""
     stable_completion_count = 0
+    next_stall_check = last_activity_time + STALL_CHECK_S
     REQUIRED_STABLE = 3  # 3 цикла проверки (6 секунд) без новых инструментов для подтверждения завершения
 
     while time.time() - start_time < timeout:
@@ -588,6 +603,7 @@ def run_subagent_ex(prompt: str, model: str = JIO_MODEL, timeout: int = 600,
             # журнал обновился — субагент жив и работает
             last_known_count = len(entries)
             last_activity_time = time.time()
+            next_stall_check = last_activity_time + STALL_CHECK_S
             stable_completion_count = 0
         for entry in entries[checked:]:
             check_planner_model(entry, allowed_observed, selected_model)
@@ -612,6 +628,14 @@ def run_subagent_ex(prompt: str, model: str = JIO_MODEL, timeout: int = 600,
             else:
                 stable_completion_count = 0
 
+        # Лимит кончился посреди задачи: субагент молча стоит, ждать до конца срока незачем
+        if time.time() >= next_stall_check:
+            next_stall_check = time.time() + STALL_CHECK_S
+            why = jio_models.exhausted_text(jio_models.read_quota(env), jio_models.group_of(selected_model))
+            if why:
+                raise jio_models.ModelChoiceError(
+                    f"{why} Задача остановилась на середине; начатое — в чате Jio {conv_id}." + _partial(last_content))
+
         # Если субагент замолчал дольше idle_timeout (по умолчанию равен общему timeout)
         if time.time() - last_activity_time > idle_timeout:
             break
@@ -621,7 +645,7 @@ def run_subagent_ex(prompt: str, model: str = JIO_MODEL, timeout: int = 600,
     # При выходе по таймауту собираем всё, что успел сделать субагент
     artifacts_info = _collect_session_artifacts(conv_id, start_time)
     if last_content:
-        res = last_content.strip()
+        res = f"[мост: время вышло, ответ может быть неполным; чат Jio {conv_id}]\n\n{last_content.strip()}"
         if artifacts_info:
             res += f"\n\n{artifacts_info}"
         return res, selected_model
@@ -629,7 +653,7 @@ def run_subagent_ex(prompt: str, model: str = JIO_MODEL, timeout: int = 600,
     if artifacts_info:
         return f"Время ожидания ответа субагента истекло, но созданы следующие файлы:\n{artifacts_info}", selected_model
 
-    return "Время ожидания ответа субагента Antigravity истекло (субагент не завершил работу вовремя).", selected_model
+    raise RuntimeError(f"Antigravity Jio не ответил за {timeout} с (модель {selected_model}); чат Jio {conv_id}.")
 
 
 def run_subagent(prompt: str, model: str = JIO_MODEL, timeout: int = 600,

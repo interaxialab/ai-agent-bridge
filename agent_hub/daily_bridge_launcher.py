@@ -187,7 +187,7 @@ def _launch_models(env: dict, log: logging.Logger) -> Tuple[str, ...]:
         import antigravity_client
         order = antigravity_client.jio_launch_order
     except (ImportError, AttributeError):
-        return ("gemini-4-neon-high", "gemini-4-hydrogen-xhigh")
+        return ("gemini-helium-xhigh", "gemini-4-hydrogen-xhigh")
     try:
         return tuple(order(env))
     except RuntimeError as exc:  # каталог отсеял все модели — ревизию не запускаем

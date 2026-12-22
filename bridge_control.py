@@ -147,13 +147,10 @@ def jio_models() -> Optional[str]:
 
     if not ac.is_jio_running():
         return None
-    models = ac._read_model_catalog(ac.get_ls_environment()) or {}
-    parts = []
-    for name in ac.JIO_MODEL_ORDER:
-        info = models.get(name) or {}
-        frac = (info.get("quotaInfo") or {}).get("remainingFraction")
-        parts.append(f"{name}: {'нет в каталоге' if not info else ('квота ?' if frac is None else f'{frac:.0%}')}")
-    return "; ".join(parts)
+    env = ac.get_ls_environment()
+    models = ac._read_model_catalog(env) or {}
+    missing = "" if not models or ac.JIO_MODEL in models else " (нет в каталоге!)"
+    return f"{ac.JIO_MODEL}{missing}; лимиты — {ac.jio_models.quota_text(ac.jio_models.read_quota(env))}"
 
 
 def build_report(procs: Optional[list[Proc]] = None, with_doctor: bool = True, with_jio: bool = True) -> Report:
@@ -205,7 +202,7 @@ def build_report(procs: Optional[list[Proc]] = None, with_doctor: bool = True, w
     else:
         models = None
     if jio_win:
-        rep.add("Antigravity Jio", "ok", f"окно открыто (PID {jio_win[0].pid})" + (f"; модели — {models}" if models else ""))
+        rep.add("Antigravity Jio", "ok", f"окно открыто (PID {jio_win[0].pid})" + (f"; модель — {models}" if models else ""))
     else:
         rep.add("Antigravity Jio", "info", "окно закрыто — поднимется само при задаче")
 

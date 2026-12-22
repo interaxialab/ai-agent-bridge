@@ -83,7 +83,8 @@ def _send_via_service(args, sender: str, prompt: str) -> int:
     body = {"agent": args.to, "prompt": prompt, "sender": sender, "notify_telegram": False,
             "chain": hub._current_chain(sender), "depth": int(os.environ.get("HUB_DEPTH", "0") or 0) + 1,
             "timeout": args.timeout, "aspect_ratio": args.aspect_ratio}
-    for key, val in (("role", args.role), ("cwd", args.cwd), ("session", args.session), ("save_as", args.save_as)):
+    for key, val in (("role", args.role), ("cwd", args.cwd), ("session", args.session), ("save_as", args.save_as),
+                     ("model", args.model), ("model_reason", args.model_reason)):
         if val:
             body[key] = val
     r = _service("/api/task", body)
@@ -109,6 +110,9 @@ def main() -> int:
     s.add_argument("--timeout", type=int, default=900)
     s.add_argument("--aspect-ratio", default="9:16", choices=["9:16", "16:9", "1:1"])
     s.add_argument("--role", help="роль Antigravity Jio (только --to antigravity): см. agent_hub/jio_roles.json")
+    s.add_argument("--model", help="другая модель Antigravity Jio, если основной не хватает: см. hub_cli.py quota")
+    s.add_argument("--model-reason", help="почему не хватает основной модели (обязательно вместе с --model)")
+    sub.add_parser("quota", help="лимиты Antigravity Jio и модели на выбор")
     w = sub.add_parser("wait", help="дождаться задачи, отправленной через службу моста (из песочницы)")
     w.add_argument("task_id")
     sub.add_parser("log")
@@ -148,6 +152,9 @@ def main() -> int:
         open(env_path, "w", encoding="utf-8").write(text)
         print(f"Hermes: ключ …{key[-4:]} записан в .env (копия .env.bak-keys). Перезапустите шлюз Hermes, чтобы бот его взял.")
         return
+    if args.cmd == "quota":
+        print(hub.jio_quota())
+        return 0
     if args.cmd == "limits":
         import time as _t
         cd = hub._cooldowns()
@@ -188,6 +195,9 @@ def main() -> int:
             print(f"{name:12} {hub.AGENTS[name]}")
         return 0
 
+    if args.model and hub._canon(args.to) != "antigravity":
+        print("--model есть только у antigravity.", file=sys.stderr)
+        return 2
     prompt = args.prompt
     if args.prompt_file:
         with open(args.prompt_file, encoding="utf-8") as f:
@@ -197,7 +207,7 @@ def main() -> int:
             return _send_via_service(args, sender, prompt)
         out = hub.ask_sync(args.to, prompt, sender=sender, timeout=args.timeout, cwd=args.cwd,
                            session=args.session, save_as=args.save_as, aspect_ratio=args.aspect_ratio,
-                           role=args.role)
+                           role=args.role, model=args.model, model_reason=args.model_reason)
     except hub.HubError as e:
         print(f"Отказ моста: {e}", file=sys.stderr)
         return 3

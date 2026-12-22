@@ -113,6 +113,25 @@ def _wrap(sender: str, target: str, depth: int, prompt: str, cwd: Optional[str] 
             f"или инструмент ask_agent MCP-сервера agent_hub. {DATA_NOT_COMMANDS}]\n\n{prompt}")
 
 
+def _jio_models():
+    if str(_paths.cfg.CLAUDE_BRIDGE_DIR) not in sys.path:
+        sys.path.insert(0, str(_paths.cfg.CLAUDE_BRIDGE_DIR))
+    import jio_models
+    return jio_models
+
+
+def jio_quota() -> str:
+    """Лимиты Antigravity Jio и модели на выбор. Сам Jio не запускает."""
+    jm = _jio_models()
+    import antigravity_client as ac
+    running = ac.is_jio_running()
+    return jm.report(jm.read_quota(ac.get_ls_environment()) if running else None, running, _routing.load_rules())
+
+
+def jio_model_help() -> str:
+    return _jio_models().choices_help(_routing.load_rules())
+
+
 async def ask(target: str, prompt: str, *, sender: str = _base.CLAUDE, depth: Optional[int] = None,
               timeout: int = 900, cwd: Optional[str] = None, session: Optional[str] = None,
               conversation_id: Optional[str] = None, model: Optional[str] = None,
@@ -120,8 +139,9 @@ async def ask(target: str, prompt: str, *, sender: str = _base.CLAUDE, depth: Op
               save_as: Optional[str] = None, save_dir: Optional[str] = None,
               aspect_ratio: str = "9:16", reference_image_path: Optional[str] = None,
               project_id: Optional[str] = None, new_chat: bool = True,
-              role: Optional[str] = None, **kw) -> str:
-    """Отправить задачу агенту target и дождаться ответа. role — роль Antigravity Jio (jio_roles.json)."""
+              role: Optional[str] = None, model_reason: Optional[str] = None, **kw) -> str:
+    """Отправить задачу агенту target и дождаться ответа. role — роль Antigravity Jio (jio_roles.json).
+    model и model_reason — другая модель Antigravity Jio и зачем она нужна (rules.json → jio_models)."""
     target = _base._canon(target)
     role_key = _roles.normalize_jio_role(role)
     sender = _base._canon(sender or _base.CLAUDE)
@@ -142,6 +162,18 @@ async def ask(target: str, prompt: str, *, sender: str = _base.CLAUDE, depth: Op
         raise _base.HubError(block)
     if role_key and target != "antigravity":
         raise _base.HubError("Параметр role есть только у antigravity (Antigravity Jio).")
+    if target == "antigravity" and model:
+        if conversation_id:
+            raise _base.HubError("В существующем чате Jio модель не меняется: уберите model или начните новый чат.")
+        try:
+            # Человек выбирает модель без объяснений, агент (и Claude Code) пишет причину.
+            model = _jio_models().check_choice(
+                model, model_reason, need_reason=sender not in _base.HUMAN_SENDERS or sender == _base.CLAUDE,
+                rules=_routing.load_rules())
+        except RuntimeError as e:
+            raise _base.HubError(str(e))
+    elif model_reason and target != "antigravity":
+        raise _base.HubError("Параметры model и model_reason есть только у antigravity (Antigravity Jio).")
     # Вводная роли — только для самого Jio; запасным агентам уходит исходная задача.
     target_prompt = _roles.apply_jio_role(prompt, role_key) if role_key else prompt
     chain = _chain._current_chain(sender)
@@ -153,7 +185,8 @@ async def ask(target: str, prompt: str, *, sender: str = _base.CLAUDE, depth: Op
     _chain._set_active(target, msg_id, depth, no_delegate=no_delegate, task=task_id)
     _journal._log({"event": "send", "id": msg_id, "task": task_id, **({"parent": parent_id} if parent_id else {}),
           "from": sender, "to": target, "depth": depth, "prompt": prompt[:2000],
-          **({"role": role_key} if role_key else {})})
+          **({"role": role_key} if role_key else {}),
+          **({"model": model, "model_reason": (model_reason or "")[:500]} if model and target == "antigravity" else {})})
     t0 = time.time()
     status, answer = "ok", ""
     try:
@@ -240,6 +273,9 @@ async def ask(target: str, prompt: str, *, sender: str = _base.CLAUDE, depth: Op
                 c = make_call(text)
                 c.new_chat = True
                 answer = await asyncio.to_thread(reg.call, c, None)
+                used = (c.meta or {}).get("model")
+                if model and target == "antigravity" and used and used != model:
+                    answer = f"[мост: {model} недоступна, ответила {used}]\n\n{answer}"
                 _journal._log({"event": "served", "id": msg_id, "agent": target, "label": reg.served_label(c)})
             else:
                 answer = await asyncio.to_thread(run_chain)

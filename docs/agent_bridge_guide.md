@@ -60,7 +60,7 @@ flowchart LR
 2. **Очистка унаследованного окружения:**
    * Если сам вызов делается из среды с переменными Antigravity, перед запуском дочернего `agentapi` клиент сбрасывает `ANTIGRAVITY_AGENT`, `ANTIGRAVITY_CONVERSATION_ID`, `ANTIGRAVITY_TRAJECTORY_ID`, `ANTIGRAVITY_LS_ADDRESS`, `ANTIGRAVITY_CSRF_TOKEN`, `ANTIGRAVITY_PROJECT_ID`, `ANTIGRAVITY_APP_DATA_DIR`, подставляя адрес, токен и `project_id` именно **рабочего** экземпляра.
 3. **Предварительная проверка квоты модели:**
-   * Перед запуском отправляется локальный HTTP-запрос `/exa.language_server_pb.LanguageServerService/GetAvailableModels` с заголовком `x-codeium-csrf-token` (таймаут `5` с). Проверяется, что нужная модель (например, `gemini-4-hydrogen-xhigh`) доступна и `remainingFraction > 0` — без тихого даунгрейда на `Flash`.
+   * Перед запуском отправляется локальный HTTP-запрос `/exa.language_server_pb.LanguageServerService/GetAvailableModels` с заголовком `x-codeium-csrf-token` (таймаут `5` с). Проверяется, что нужная модель (например, `gemini-helium-xhigh`) доступна и `remainingFraction > 0` — без тихого даунгрейда на `Flash`.
 
 ### 3.2. Два способа отправки задачи
 * **Режим `subagent` (по умолчанию) — новый изолированный субагент:**

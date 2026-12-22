@@ -19,7 +19,7 @@
 |---|---|
 | DeepSeek Harness | `dsh --profile headless --patch bridge.patch.yml -` |
 | Hermes | `hermes -z` (модель для моста — `rules.json` → `models.hermes`) |
-| Antigravity | субагент `language_server agentapi new-conversation --model=gemini-4-hydrogen-xhigh` (строго Hydrogen Extra High) или сообщение в чат по ID; при закрытом окне Jio запускается автоматически (`ensure_jio_running` → `start_jio_agy.ps1`) |
+| Antigravity | субагент `language_server agentapi new-conversation --model=gemini-helium-xhigh` (основная; другие — `rules.json` → `jio_models`, с причиной) или сообщение в чат по ID; при закрытом окне Jio запускается автоматически (`ensure_jio_running` → `start_jio_agy.ps1`) |
 | Argon | приложение Gemini, режим «Задача» (CDP 9222), общая очередь `gemini_app` |
 | Flow | Chrome Flow Studio (CDP 9223), общая очередь `flow`: «Новый проект» → настройки агента (без подтверждения, 1 видео, 9:16/16:9) → запрос агенту Flow → скачивание 720p в `agent_media\videos` |
 
@@ -115,7 +115,7 @@ Argon: если приложение Gemini закрыто, мост запус�
 - Поле «Задача» можно оставить пустым, если указание есть у первого шага связки.
 
 ## Ежедневная ревизия мостов
-Ревизию делает **только Antigravity Jio** в проекте `ai-agent-bridge` (модель Hydrogen XHigh, промт —
+Ревизию делает **только Antigravity Jio** в проекте `ai-agent-bridge` (основная модель Jio, промт —
 `bridge_audit_prompt.md`, отчёт — `log/daily_audit_<дата>.md`). Основной Antigravity её не запускает.
 Запуск — сайдкар `daily-bridge-audit` при первом за календарный день (Etc/GMT-10) старте окна Jio;
 при включении ПК ничего не запускается.

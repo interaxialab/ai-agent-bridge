@@ -18,6 +18,7 @@ import ctypes.wintypes as wintypes
 import glob
 import json
 import os
+import sys
 import shutil
 import sqlite3
 import subprocess
@@ -166,3 +167,42 @@ def check_once(logger=None, now: Optional[float] = None) -> str:
     if logger:
         logger.info(msg)
     return msg
+
+
+def free_for_screen(wait_s: float = 12.0) -> bool:
+    """Перед запуском Jio ярлыком: вторая копия не стартует, пока первая работает на скрытом столе.
+    Закрывает скрытую, чтобы новая открылась на экране. False — Jio занят задачей, запускать не нужно."""
+    import hidden_desktop as hd
+    import win32api
+    import win32con
+    import win32service
+
+    here = win32service.GetUserObjectInformation(win32service.GetThreadDesktop(win32api.GetCurrentThreadId()),
+                                                 win32con.UOI_NAME)
+    if cfg.ANTIGRAVITY_SHARED or here == hd.NAME or not hd.exists():
+        return True  # нас запустил сам мост на скрытом столе — так и задумано
+    pids = {pid for pid, _ in jio_processes()}
+    hidden = [w for w in hd.windows(hd.NAME) if w["pid"] in pids]
+    if not hidden:
+        return True
+    last, busy = read_jio_conversations()
+    if hub_task_running() or (busy and last and time.time() - last < 180):
+        ctypes.windll.user32.MessageBoxW(
+            0, "Antigravity Jio сейчас выполняет задачу агентов на скрытом столе.\n\nПосмотреть на него — ярлык "
+               "«Окна_агентов». Открыть здесь — запустите этот ярлык ещё раз, когда задача закончится.",
+            "Antigravity Jio занят", 0x40 | 0x10000)
+        return False
+    for w in hidden:
+        hd.run_on(hd.NAME, lambda h=w["hwnd"]: ctypes.windll.user32.PostMessageW(h, 0x10, 0, 0))
+    deadline = time.time() + wait_s
+    while time.time() < deadline and any(p in pids for p, _ in jio_processes()):
+        time.sleep(1)
+    for pid, _ in jio_processes():
+        if pid in pids:  # осталась в фоне без окна
+            subprocess.run(["taskkill", "/F", "/T", "/PID", str(pid)], capture_output=True,
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    return True
+
+
+if __name__ == "__main__" and "to-screen" in sys.argv:
+    raise SystemExit(0 if free_for_screen() else 1)

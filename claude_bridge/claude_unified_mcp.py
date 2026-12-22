@@ -11,6 +11,7 @@ import bridge_config as cfg  # noqa: E402
 cfg.add_bridge_paths()
 import antigravity_client
 import gemini_client
+import jio_models
 from flow_bridge import GoogleFlowBridge
 import hub as agent_hub
 
@@ -48,7 +49,8 @@ VOICE_MAP = {
 @mcp.tool()
 async def ask_antigravity(
     prompt: str,
-    model: Literal["gemini-4-neon-high", "gemini-4-hydrogen-xhigh"] = "gemini-4-neon-high",
+    model: Optional[str] = None,
+    model_reason: Optional[str] = None,
     mode: Literal["subagent", "chat"] = "subagent",
     conversation_id: Optional[str] = None,
     timeout: int = 600
@@ -56,7 +58,7 @@ async def ask_antigravity(
     """
     Вызов рабочего Antigravity Jio (фоновый субагент или отправка в существующий чат Jio).
     Личный Antigravity владельца (antigravity_main) защищён от входящих вызовов так же, как Claude Code.
-    Субагенты работают на Gemini 4 Neon (High); если Neon недоступен — на Hydrogen XHigh. Flash и Pro — никогда.
+    Субагенты работают на основной модели (Gemini Helium XHigh); другая — только когда её не хватает, с причиной.
     
     РЕЖИМЫ:
     - mode='subagent' (по умолчанию): запускает изолированного рабочего субагента в отдельной фоновой сессии Jio.
@@ -68,7 +70,8 @@ async def ask_antigravity(
     
     Args:
         prompt: Текст задачи или сообщения.
-        model: 'gemini-4-neon-high' (по умолчанию) или 'gemini-4-hydrogen-xhigh' (тогда Neon — запасная).
+        model: не указывайте для обычных задач; список и правила — в описании ask_agent, лимиты — jio_quota.
+        model_reason: почему не хватает основной модели (обязателен вместе с model).
         mode: 'subagent' (новый изолированный субагент) или 'chat' (в текущий открытый чат).
         conversation_id: Опциональный ID существующего диалога.
         timeout: Таймаут в секундах (по умолчанию 600).
@@ -79,10 +82,12 @@ async def ask_antigravity(
         target = conversation_id if (conversation_id and conversation_id not in ("active", "current")) else None
         return antigravity_client.send_chat_message(content=prompt, title="Claude Code", recipient_id=target)
     else:
-        loop = asyncio.get_running_loop()
-        return await loop.run_in_executor(
-            None, antigravity_client.run_subagent, prompt, model, timeout
-        )
+        try:
+            chosen = jio_models.check_choice(model, model_reason)
+            return await asyncio.to_thread(
+                antigravity_client.run_subagent, prompt, chosen or antigravity_client.JIO_MODEL, timeout)
+        except jio_models.ModelChoiceError as e:
+            return f"Отказ моста: {e}"
 
 @mcp.tool()
 async def ask_gemini_argon(
@@ -166,7 +171,8 @@ async def generate_flow_video(
 async def delegate_task(
     target: Literal["auto", "antigravity", "gemini_argon", "gemini_animation", "gemini_research", "gemini_ege", "google_flow"],
     prompt: str,
-    model: Literal["gemini-4-neon-high", "gemini-4-hydrogen-xhigh"] = "gemini-4-neon-high",
+    model: Optional[str] = None,
+    model_reason: Optional[str] = None,
     save_as: Optional[str] = None,
     save_dir: Optional[str] = None,
     reference_image_path: Optional[str] = None,
@@ -244,13 +250,14 @@ async def delegate_task(
         )
     else:
         return await ask_antigravity(
-            prompt=prompt, model=model, mode="subagent", timeout=timeout
+            prompt=prompt, model=model, model_reason=model_reason, mode="subagent", timeout=timeout
         )
 
 _ASK_AGENT_DOC = (
     "Общий мост agent_hub: задача любому агенту на ПК с ожиданием ответа (журнал, очереди, правила).\n"
     "to — адресат:\n" + agent_hub.agents_help() + "\n"
     "role: только для antigravity — роль Jio: reviewer (ревью PR, вердикт), security (аудит безопасности по исходникам), architect (план и промты исполнителям), methodist (проверка физики и математики), researcher (ресерч с источниками), qa (тест интерфейса), video_review (ревью роликов), orchestrator (раздать подзадачам агентам и собрать итог).\n"
+    + agent_hub.jio_model_help() + "\n"
     "cwd — рабочая папка агента (по умолчанию agent_hub/work/<агент>); session — продолжить сессию DeepSeek/Hermes.\n"
     "Ответы пишутся в agent_hub/messages, журнал — agent_hub/log; вся цепочка задачи — task_chain."
 )
@@ -264,12 +271,17 @@ async def ask_agent(
     session: Optional[str] = None,
     save_as: Optional[str] = None,
     timeout: int = 900,
-    role: Optional[str] = None
+    role: Optional[str] = None,
+    model: Optional[str] = None,
+    model_reason: Optional[str] = None
 ) -> str:
     """Описание инструмента — _ASK_AGENT_DOC (из реестра агентов)."""
+    if model and agent_hub._canon(to) != "antigravity":
+        return "Отказ моста: параметры model и model_reason есть только у antigravity (Antigravity Jio)."
     try:
         return await agent_hub.ask(to, prompt, sender="claude", depth=1, cwd=cwd, session=session,
-                                   save_as=save_as, timeout=timeout, role=role)
+                                   save_as=save_as, timeout=timeout, role=role,
+                                   model=model, model_reason=model_reason)
     except agent_hub.HubError as e:
         return f"Отказ моста: {e}"
     except Exception as e:
@@ -284,6 +296,11 @@ async def ask_deepseek(prompt: str, cwd: Optional[str] = None, session: Optional
 async def ask_hermes(prompt: str, cwd: Optional[str] = None, session: Optional[str] = None, timeout: int = 900) -> str:
     """Hermes Agent (hermes -z). Ответ — итоговый текст."""
     return await ask_agent("hermes", prompt, cwd=cwd, session=session, timeout=timeout)
+
+@mcp.tool()
+async def jio_quota() -> str:
+    """Лимиты Antigravity Jio (5 часов и неделя), когда они сбросятся и какие модели можно выбрать. Лимиты не тратит."""
+    return await asyncio.to_thread(agent_hub.jio_quota)
 
 @mcp.tool()
 async def task_chain(ref: str) -> str:
