@@ -132,12 +132,13 @@ _ASK_AGENT_DOC = (
 async def ask_agent(to: Target, prompt: str, cwd: Optional[str] = None, save_as: Optional[str] = None,
                     aspect_ratio: Literal["9:16", "16:9", "1:1"] = "9:16", timeout: int = 900,
                     role: Optional[str] = None, model: Optional[str] = None,
+                    effort: Optional[Literal["low", "medium", "high", "xhigh"]] = None,
                     model_reason: Optional[str] = None) -> str:
     """Описание инструмента — _ASK_AGENT_DOC (из реестра агентов)."""
     if not SENDER:
         return "Мост не настроен: не задан HUB_SENDER."
-    if model and hub._canon(to) != "antigravity":
-        return "Отказ моста: параметры model и model_reason есть только у antigravity (Antigravity Jio)."
+    if (model or effort) and hub._canon(to) != "antigravity":
+        return "Отказ моста: параметры model, effort и model_reason есть только у antigravity (Antigravity Jio)."
     _prune_finished_tasks()
     task_id = uuid.uuid4().hex[:8]
     coro = hub.ask(
@@ -150,6 +151,7 @@ async def ask_agent(to: Target, prompt: str, cwd: Optional[str] = None, save_as:
         timeout=timeout,
         role=role,
         model=model,
+        effort=effort,
         model_reason=model_reason,
     )
     task = asyncio.create_task(coro)

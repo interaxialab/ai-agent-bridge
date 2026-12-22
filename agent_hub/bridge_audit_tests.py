@@ -3258,16 +3258,15 @@ def check_jio_models_and_quota() -> list[str]:
     errors: list[str] = []
     rules = json.loads((HUB_DIR / "rules.json").read_text(encoding="utf-8"))
     s = jm.settings(rules)
-    strong, claude = "gemini-4-neon-high", "claude-sonnet-5-5-high"
+    strong, light = "gemini-4-neon-high", "gemini-helium-low"
     why = "Helium дважды ошибся в этой задаче, нужна трудная отладка"
     if s["default"] != "gemini-helium-xhigh" or hub.ANTIGRAVITY_MODEL != s["default"] or ac.JIO_MODEL != s["default"]:
         errors.append(f"основная модель Jio: rules={s['default']}, hub={hub.ANTIGRAVITY_MODEL}, client={ac.JIO_MODEL}")
 
-    def q(g5, gw, c5=1.0, cw=1.0):  # ответ Antigravity; нулевой остаток он присылает без числа
+    def q(g5, gw):  # ответ Antigravity; нулевой остаток он присылает без числа
         def b(i, left):
             return {"bucketId": i, "resetTime": "2030-01-01T10:00:00Z", **({"remainingFraction": left} if left else {})}
-        return jm.parse_quota({"response": {"groups": [{"buckets": [b("gemini-weekly", gw), b("gemini-5h", g5)]},
-                                                       {"buckets": [b("3p-weekly", cw), b("3p-5h", c5)]}]}})
+        return jm.parse_quota({"response": {"groups": [{"buckets": [b("gemini-weekly", gw), b("gemini-5h", g5)]}]}})
 
     def refused(fn, *a, **kw) -> str:
         try:
@@ -3280,25 +3279,31 @@ def check_jio_models_and_quota() -> list[str]:
         errors.append("основная модель не должна требовать причины")
     if jm.check_choice(strong, why, rules=rules) != strong or jm.check_choice(strong, None, need_reason=False, rules=rules) != strong:
         errors.append("модель с причиной (или от человека) должна приниматься")
-    for m, r in ((strong, None), (strong, "важно"), ("gemini-3-flash", why)):
-        if not refused(jm.check_choice, m, r, rules=rules):
-            errors.append(f"выбор должен быть отклонён: {m}, причина {r!r}")
+    for m, e, r, want in ((None, "low", None, light), ("helium", "medium", None, "gemini-helium-medium"), ("helium", None, None, None),
+                          (None, "xhigh", None, None), ("carbon", None, why, "gemini-4-carbon-high"),
+                          ("carbon", "low", why, "gemini-4-carbon-low"), ("neon", "xhigh", why, "gemini-4-neon-xhigh"),
+                          ("gemini-4-carbon-medium", None, why, "gemini-4-carbon-medium")):
+        if jm.check_choice(m, r, e, rules=rules) != want:
+            errors.append(f"выбор {m}/{e} → {jm.check_choice(m, r, e, rules=rules)}, ожидалось {want}")
+    for m, e, r in ((strong, None, None), ("carbon", "low", None), ("neon", None, "важно"), ("gemini-3-flash", None, why),
+                    ("claude-sonnet-5-5-high", None, why), ("carbon", "xhigh", why), ("helium", "max", None), (strong, "low", why)):
+        if not refused(jm.check_choice, m, r, e, rules=rules):
+            errors.append(f"выбор должен быть отклонён: {m}/{e}, причина {r!r}")
+    if any(i.startswith("claude") for i in ac.JIO_CHOICES) or "gemini-4-carbon-low" not in ac.JIO_CHOICES:
+        errors.append(f"разрешённые модели Jio: {ac.JIO_CHOICES}")
 
     for quota, model, ok in ((q(1, 1), None, True), (q(0, .46), None, False), (q(.5, 0), None, False), (q(.1, .9), None, True),
-                             (q(.1, .9), strong, False), (q(.5, .5), strong, True), (q(0, .46), claude, True),
-                             (q(1, 1, 0), claude, False), (None, strong, True)):
+                             (q(.1, .9), strong, False), (q(.1, .9), light, True), (q(.5, .5), strong, True),
+                             (q(0, .46), light, False), (None, strong, True)):
         text = refused(jm.check_budget, model, quota, rules)
         if bool(text) is ok:
             errors.append(f"check_budget({model}, {quota}) → {text or 'разрешено'}")
         if text and hub.failures.classify(text).kind != "quota":
             errors.append(f"отказ по лимиту не распознан как quota: {text}")
-    if claude not in (jm.exhausted_text(q(0, .4), jm.GEMINI, rules) or "") \
-            or claude in (jm.exhausted_text(q(0, .4, 0), jm.GEMINI, rules) or ""):
-        errors.append("при пустом лимите Gemini подсказывать Claude нужно, только если его лимит свободен")
     if ac._model_problem({"m": {"quotaInfo": {"resetTime": "2030-01-01T10:00:00Z"}}}, "m") is None:
         errors.append("quotaInfo без remainingFraction — это нулевой остаток")
     rep = jm.report(q(0, .46), True, rules)
-    if "5 часов 0%" not in rep or "неделя 46%" not in rep or strong not in rep:
+    if "5 часов 0%" not in rep or "неделя 46%" not in rep or "carbon (low/medium/high" not in rep:
         errors.append(f"jio_quota: {rep}")
     for text in (jm.report(None, True, rules), jm.report(None, False, rules)):
         if s["default"] not in text:
@@ -3319,6 +3324,9 @@ def check_jio_models_and_quota() -> list[str]:
             out, run = ask(strong, sender="claude", model=strong, model_reason=why)
             if out != "ОТВЕТ" or run.call_args.args[1] != strong:
                 errors.append(f"hub.ask не передал выбранную модель: {out}, {run.call_args}")
+            out, run = ask(light, sender="claude", effort="low")
+            if out != "ОТВЕТ" or run.call_args.args[1] != light:
+                errors.append(f"hub.ask не передал уровень рассуждений: {out}, {run.call_args}")
             out, run = ask(s["default"], sender="claude", model=strong, model_reason=why)
             if "недоступна, ответила" not in out:
                 errors.append("замена выбранной модели должна быть видна в ответе")

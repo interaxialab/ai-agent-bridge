@@ -45,17 +45,46 @@
       "model": "gemini-3.5-flash-lite"
     }
   },
-  "_jio_models": "Модели Antigravity Jio. default — для всех задач; choices — модель и когда она нужна: агент указывает её в model и пишет model_reason. min_left — доля лимита, ниже которой доступна только основная. Лимиты Gemini и Claude отдельные.",
+  "_jio_models": "Модели Antigravity Jio. default — без указания модели; families — модели на выбор: efforts — доступные уровни рассуждений, effort — обычный уровень, free — можно без причины (model_reason). min_left — доля лимита, ниже которой доступна только основная.",
   "jio_models": {
     "default": "gemini-helium-xhigh",
     "fallback": "gemini-4-hydrogen-xhigh",
     "min_left": 0.15,
     "reason_min_chars": 20,
-    "choices": {
-      "gemini-4-neon-high": "сложное рассуждение: трудная отладка, доказательство, архитектура, когда основная ошиблась или заведомо не справится",
-      "gemini-4-neon-xhigh": "самое сложное и редкое: аудит безопасности боевого кода, задача, с которой не справилась Neon High; тратит лимит быстрее всех",
-      "claude-sonnet-5-5-high": "отдельный лимит: когда лимит Gemini кончился, а ждать нельзя, или нужен независимый взгляд другой модели",
-      "claude-opus-5-5-high": "отдельный лимит, самая сильная из Claude: сложная правка кода или спорный вывод, где ошибка дорого стоит"
+    "families": {
+      "helium": {
+        "model": "gemini-helium-{effort}",
+        "efforts": [
+          "low",
+          "medium",
+          "high",
+          "xhigh"
+        ],
+        "effort": "xhigh",
+        "free": true,
+        "when": "основная, для всех задач"
+      },
+      "carbon": {
+        "model": "gemini-4-carbon-{effort}",
+        "efforts": [
+          "low",
+          "medium",
+          "high"
+        ],
+        "effort": "high",
+        "when": "когда основной не хватает: сложная правка в нескольких файлах, отладка, ревью с неочевидными связями"
+      },
+      "neon": {
+        "model": "gemini-4-neon-{effort}",
+        "efforts": [
+          "low",
+          "medium",
+          "high",
+          "xhigh"
+        ],
+        "effort": "high",
+        "when": "самая сильная, тратит больше всех: доказательство, архитектура, аудит безопасности боевого кода или задача, с которой не справилась Carbon"
+      }
     }
   },
   "max_depth": 3,

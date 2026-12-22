@@ -444,12 +444,12 @@ class BridgeRequestHandler(http.server.BaseHTTPRequestHandler):
                     ask_kw["role"] = body["role"]
 
             model = body.get("model")
+            effort = body.get("effort") or body.get("reasoning")
             if hub._canon(target) == "antigravity" and not chain and \
-                    (ask_kw.get("conversation_id") or model not in hub.load_rules().get("jio_models", {}).get("choices", {})):
-                model = None  # приложения шлют свои названия моделей — берём основную
+                    (ask_kw.get("conversation_id") or model not in hub.load_rules().get("jio_models", {}).get("families", {})):
+                model = effort = None  # приложения шлют свои названия моделей и уровни — берём основную
             if body.get("model_reason"):
                 ask_kw["model_reason"] = str(body["model_reason"])
-            effort = body.get("effort") or body.get("reasoning")
             if model:
                 ask_kw["model"] = model
             if effort:

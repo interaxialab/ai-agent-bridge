@@ -1,10 +1,11 @@
-"""jio_models — какой моделью работает Antigravity Jio и сколько у него осталось лимитов.
+"""jio_models — какой моделью и с каким уровнем рассуждений работает Antigravity Jio и сколько у него лимитов.
 
-Основная модель — для всех задач. Остальные агент выбирает сам, только когда основной не хватает, и пишет зачем
-(model_reason): причина попадает в журнал. Список и пороги — rules.json → "jio_models".
+Основная модель — для всех задач. Уровень рассуждений (effort) агент подбирает сам: ниже — быстрее и дешевле.
+Модель сильнее берут, только когда основной не хватает, и пишут зачем (model_reason): причина попадает в журнал.
+Список и пороги — rules.json → "jio_models".
 
-У аккаунта два отдельных лимита: Gemini (все модели Gemini вместе) и Claude (модели Claude). Каждый — на 5 часов и на
-неделю, поэтому замена одной Gemini на другую при пустом лимите Gemini не помогает.
+Лимит у аккаунта один на все модели Gemini: на 5 часов и на неделю. Поэтому замена одной модели на другую при
+пустом лимите не помогает. Модели Claude в Jio мост не предлагает: их лимит слишком мал (решение 2026-12-22).
 """
 
 from __future__ import annotations
@@ -19,8 +20,7 @@ from typing import Dict, Optional
 import bridge_config as cfg
 
 SERVICE = "exa.language_server_pb.LanguageServerService"
-GEMINI, CLAUDE = "gemini", "3p"  # так группы лимитов называет сам Antigravity
-GROUP_TITLES = {GEMINI: "Gemini", CLAUDE: "Claude"}
+GEMINI = "gemini"  # так группу лимитов называет сам Antigravity
 WINDOW_TITLES = {"5h": "5 часов", "weekly": "неделя"}
 
 DEFAULTS = {
@@ -28,7 +28,10 @@ DEFAULTS = {
     "fallback": "gemini-4-hydrogen-xhigh",
     "min_left": 0.15,
     "reason_min_chars": 20,
-    "choices": {},
+    "families": {
+        "helium": {"model": "gemini-helium-{effort}", "efforts": ["low", "medium", "high", "xhigh"], "effort": "xhigh",
+                   "free": True, "when": "все задачи"},
+    },
 }
 
 
@@ -45,10 +48,6 @@ def settings(rules: Optional[dict] = None) -> dict:
         except (OSError, ValueError):
             rules = {}
     return {**DEFAULTS, **(rules.get("jio_models") or {})}
-
-
-def group_of(model: str) -> str:
-    return GEMINI if model.startswith("gemini") else CLAUDE
 
 
 def _when(iso: Optional[str]) -> str:
@@ -88,101 +87,117 @@ def read_quota(env: Dict[str, str], timeout: float = 6) -> Optional[Dict[str, Di
         return None
 
 
-def group_left(quota: Optional[dict], group: str) -> Optional[float]:
-    """Сколько можно потратить сейчас: меньший из остатков группы."""
-    windows = (quota or {}).get(group)
+def left_now(quota: Optional[dict]) -> Optional[float]:
+    """Сколько можно потратить сейчас: меньший из остатков за 5 часов и за неделю."""
+    windows = (quota or {}).get(GEMINI)
     return min(w["left"] for w in windows.values()) if windows else None
 
 
-def group_reset(quota: dict, group: str) -> str:
-    """Когда группа снова заработает: самый поздний сброс среди пустых окон."""
-    empty = [w["reset"] for w in quota.get(group, {}).values() if w["left"] <= 0 and w["reset"]]
-    return _when(max(empty)) if empty else ""
-
-
-def exhausted_text(quota: Optional[dict], group: str, rules: Optional[dict] = None) -> Optional[str]:
-    """Сообщение, если лимит группы кончился; иначе None. Слово quota нужно failures.classify."""
-    left = group_left(quota, group)
+def exhausted_text(quota: Optional[dict]) -> Optional[str]:
+    """Сообщение, если лимит кончился; иначе None. Слово quota нужно failures.classify."""
+    left = left_now(quota)
     if left is None or left > 0:
         return None
-    reset = group_reset(quota, group)
-    text = f"Лимит {GROUP_TITLES.get(group, group)} у Antigravity Jio исчерпан (quota)" + (f", сброс {reset}" if reset else "")
-    other = CLAUDE if group == GEMINI else GEMINI
-    names = [m for m in settings(rules)["choices"] if group_of(m) == other]
-    if names and (group_left(quota, other) or 0) > settings(rules)["min_left"]:
-        text += (f". Если задача не может ждать — отдельный лимит {GROUP_TITLES[other]} свободен "
-                 f"({group_left(quota, other):.0%}): model={names[0]} и model_reason")
-    return text + "."
+    empty = [w["reset"] for w in quota[GEMINI].values() if w["left"] <= 0 and w["reset"]]
+    reset = _when(max(empty)) if empty else ""  # самый поздний сброс среди пустых окон
+    return ("Лимит Antigravity Jio исчерпан (quota)" + (f", сброс {reset}" if reset else "")
+            + ". Он общий для всех моделей: другая модель или уровень не помогут.")
 
 
-def check_choice(model: Optional[str], reason: Optional[str], *, need_reason: bool = True,
-                 rules: Optional[dict] = None) -> Optional[str]:
-    """Проверяет выбор до запуска. Возвращает модель (None — основная) или бросает ModelChoiceError."""
+def all_ids(rules: Optional[dict] = None) -> tuple:
+    """Полные имена всех разрешённых сочетаний модели и уровня."""
     s = settings(rules)
-    model = (model or "").strip() or None
-    if model in (None, s["default"]):
+    ids = [f["model"].format(effort=e) for f in s["families"].values() for e in f["efforts"]]
+    return tuple(dict.fromkeys([s["default"], s["fallback"], *ids]))
+
+
+def _split(model: str, families: dict) -> tuple:
+    """'carbon' → (carbon, None); 'gemini-4-carbon-low' → (carbon, low); неизвестная → (None, None)."""
+    if model in families:
+        return model, None
+    for name, f in families.items():
+        for e in f["efforts"]:
+            if model == f["model"].format(effort=e):
+                return name, e
+    return None, None
+
+
+def check_choice(model: Optional[str], reason: Optional[str], effort: Optional[str] = None, *,
+                 need_reason: bool = True, rules: Optional[dict] = None) -> Optional[str]:
+    """Проверяет выбор до запуска. Возвращает полное имя модели (None — основная) или бросает ModelChoiceError."""
+    s = settings(rules)
+    families = s["families"]
+    model, effort = (model or "").strip().lower(), (effort or "").strip().lower()
+    if not model and not effort:
         return None
-    if model not in s["choices"]:
-        raise ModelChoiceError(f"Модели «{model}» нет в списке. Основная: {s['default']} (её можно не указывать); "
-                               f"на выбор: {', '.join(s['choices'])}.")
-    if need_reason and len((reason or "").strip()) < s["reason_min_chars"]:
-        raise ModelChoiceError(f"Для {model} нужен model_reason: почему не хватает основной {s['default']}. "
-                               f"Эта модель — {s['choices'][model]}. Обычную задачу отправьте без model.")
-    return model
+    name, level = _split(model or s["default"], families)
+    if name is None:
+        raise ModelChoiceError(f"Модели «{model}» нет в списке. Есть: {', '.join(families)} (model можно не указывать).")
+    f = families[name]
+    if model and level and effort and level != effort:
+        raise ModelChoiceError(f"В model указан уровень {level}, а в effort — {effort}. Оставьте один.")
+    effort = effort or level or f["effort"]
+    if effort not in f["efforts"]:
+        raise ModelChoiceError(f"У {name} нет уровня «{effort}». Есть: {', '.join(f['efforts'])}.")
+    if need_reason and not f.get("free") and len((reason or "").strip()) < s["reason_min_chars"]:
+        raise ModelChoiceError(f"Для {name} нужен model_reason: почему не хватает основной модели. "
+                               f"{name} — {f['when']}. Обычную задачу отправьте без model.")
+    chosen = f["model"].format(effort=effort)
+    return None if chosen == s["default"] else chosen
 
 
 def check_budget(model: Optional[str], quota: Optional[dict], rules: Optional[dict] = None) -> None:
-    """Хватает ли лимита. Последние min_left лимита Gemini оставлены основной модели."""
+    """Хватает ли лимита. Последние min_left оставлены основной модели (на любом уровне)."""
     s = settings(rules)
-    group = group_of(model or s["default"])
-    text = exhausted_text(quota, group, rules)
+    text = exhausted_text(quota)
     if text:
         raise ModelChoiceError(text)
-    left = group_left(quota, group)
-    if model and model not in (s["default"], s["fallback"]) and left is not None and left < s["min_left"]:
-        raise ModelChoiceError(f"Лимита {GROUP_TITLES[group]} осталось {left:.0%} (quota): он оставлен основной модели. "
-                               f"Отправьте задачу без model или дождитесь сброса.")
+    left = left_now(quota)
+    if left is None or left >= s["min_left"] or model in (None, s["default"], s["fallback"]):
+        return
+    name, _ = _split(model, s["families"])
+    if not name or not s["families"][name].get("free"):
+        raise ModelChoiceError(f"Лимита осталось {left:.0%} (quota): он оставлен основной модели. "
+                               "Отправьте задачу без model или дождитесь сброса.")
 
 
 def quota_text(quota: Optional[dict]) -> str:
-    """Одна строка для status: «Gemini: 5 часов 0% (сброс 02:08), неделя 46%; Claude: …»."""
-    if not quota:
+    """Одна строка для status: «5 часов 0% (сброс 02:08), неделя 46%»."""
+    windows = (quota or {}).get(GEMINI)
+    if not windows:
         return "лимиты не прочитаны"
-    parts = []
-    for group, windows in quota.items():
-        rows = []
-        for w in sorted(windows, key=lambda k: k != "5h"):
-            left, reset = windows[w]["left"], _when(windows[w]["reset"])
-            rows.append(f"{WINDOW_TITLES.get(w, w)} {left:.0%}" + (f" (сброс {reset})" if reset and left < 1 else ""))
-        parts.append(f"{GROUP_TITLES.get(group, group)}: " + ", ".join(rows))
-    return "; ".join(parts)
+    rows = []
+    for w in sorted(windows, key=lambda k: k != "5h"):
+        left, reset = windows[w]["left"], _when(windows[w]["reset"])
+        rows.append(f"{WINDOW_TITLES.get(w, w)} {left:.0%}" + (f" (сброс {reset})" if reset and left < 1 else ""))
+    return ", ".join(rows)
+
+
+def _rows(s: dict) -> list:
+    return [f"{n} ({'/'.join(f['efforts'])}, обычно {f['effort']}) — {f['when']}" for n, f in s["families"].items()]
 
 
 def choices_help(rules: Optional[dict] = None) -> str:
     """Описание выбора модели для инструментов моста."""
     s = settings(rules)
-    return (f"model — только для antigravity и только если основной модели ({s['default']}) не хватает; тогда обязателен "
-            "model_reason (почему). Обычные задачи — без model. На выбор: "
-            + "; ".join(f"{m} — {why}" for m, why in s["choices"].items())
-            + ". Лимиты перед выбором — инструмент jio_quota.")
+    return (f"model, effort — только для antigravity. Без них работает {s['default']}. effort — уровень рассуждений, выбирайте "
+            "по задаче: low — найти, перечислить, переформатировать; medium — обычная правка или сводка; high — анализ и ревью; "
+            "xhigh — трудное рассуждение. Чем ниже, тем быстрее и меньше расход. model — "
+            + "; ".join(_rows(s))
+            + ". Для модели сильнее основной обязателен model_reason: почему её не хватает. Лимиты — инструмент jio_quota.")
 
 
 def report(quota: Optional[dict], running: bool, rules: Optional[dict] = None) -> str:
     """Ответ инструмента jio_quota."""
     s = settings(rules)
     if not running:
-        head = "Antigravity Jio закрыт: лимиты станут видны, когда мост поднимет его для задачи."
+        rows = ["Antigravity Jio закрыт: лимиты станут видны, когда мост поднимет его для задачи."]
     else:
-        head = f"Лимиты Antigravity Jio на {time.strftime('%H:%M')} — {quota_text(quota)}."
-    rows = [head, f"Основная модель: {s['default']} — её и берите, model не указывайте."]
-    for group in (GEMINI, CLAUDE):
-        text = exhausted_text(quota, group, rules)
-        if text:
-            rows.append(text)
-    rows.append("Другие модели (нужен model_reason):")
-    for m, why in s["choices"].items():
-        left = group_left(quota, group_of(m))
-        state = "" if left is None else " [лимит кончился]" if left <= 0 else " [мало лимита, мост откажет]" \
-            if left < s["min_left"] and m != s["fallback"] else ""
-        rows.append(f"- {m}{state} — {why}")
-    return "\n".join(rows)
+        rows = [f"Лимиты Antigravity Jio на {time.strftime('%H:%M')}: {quota_text(quota)}. Общие для всех моделей."]
+    left = left_now(quota)
+    if exhausted_text(quota):
+        rows.append(exhausted_text(quota))
+    elif left is not None and left < s["min_left"]:
+        rows.append(f"Осталось меньше {s['min_left']:.0%}: доступна только основная модель; берите effort пониже.")
+    rows.append(f"Основная: {s['default']} — model не указывайте. Модели (effort — уровень рассуждений):")
+    return "\n".join(rows + [f"- {r}" for r in _rows(s)])

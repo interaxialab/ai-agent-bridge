@@ -35,7 +35,7 @@ ALLOWED_HYDROGEN_XHIGH_MODELS = (
 _JIO_SETTINGS = jio_models.settings()
 JIO_MODEL = _JIO_SETTINGS["default"]
 JIO_MODEL_ORDER = (JIO_MODEL, _JIO_SETTINGS["fallback"])
-JIO_CHOICES = tuple(dict.fromkeys(JIO_MODEL_ORDER + tuple(_JIO_SETTINGS["choices"])))
+JIO_CHOICES = jio_models.all_ids()
 STALL_CHECK_S = 120  # столько тишины в журнале — повод спросить, не кончился ли лимит
 # Ошибки запуска, после которых имеет смысл другая модель из JIO_MODEL_ORDER (квота, модель недоступна).
 # Ошибки самого language_server (не поднялся, нет прав) на другую модель не переключают.
@@ -631,7 +631,7 @@ def run_subagent_ex(prompt: str, model: str = JIO_MODEL, timeout: int = 600,
         # Лимит кончился посреди задачи: субагент молча стоит, ждать до конца срока незачем
         if time.time() >= next_stall_check:
             next_stall_check = time.time() + STALL_CHECK_S
-            why = jio_models.exhausted_text(jio_models.read_quota(env), jio_models.group_of(selected_model))
+            why = jio_models.exhausted_text(jio_models.read_quota(env))
             if why:
                 raise jio_models.ModelChoiceError(
                     f"{why} Задача остановилась на середине; начатое — в чате Jio {conv_id}." + _partial(last_content))

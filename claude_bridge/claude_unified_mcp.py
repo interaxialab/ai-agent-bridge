@@ -50,6 +50,7 @@ VOICE_MAP = {
 async def ask_antigravity(
     prompt: str,
     model: Optional[str] = None,
+    effort: Optional[Literal["low", "medium", "high", "xhigh"]] = None,
     model_reason: Optional[str] = None,
     mode: Literal["subagent", "chat"] = "subagent",
     conversation_id: Optional[str] = None,
@@ -71,6 +72,7 @@ async def ask_antigravity(
     Args:
         prompt: Текст задачи или сообщения.
         model: не указывайте для обычных задач; список и правила — в описании ask_agent, лимиты — jio_quota.
+        effort: уровень рассуждений low/medium/high/xhigh — по сложности задачи.
         model_reason: почему не хватает основной модели (обязателен вместе с model).
         mode: 'subagent' (новый изолированный субагент) или 'chat' (в текущий открытый чат).
         conversation_id: Опциональный ID существующего диалога.
@@ -83,7 +85,7 @@ async def ask_antigravity(
         return antigravity_client.send_chat_message(content=prompt, title="Claude Code", recipient_id=target)
     else:
         try:
-            chosen = jio_models.check_choice(model, model_reason)
+            chosen = jio_models.check_choice(model, model_reason, effort)
             return await asyncio.to_thread(
                 antigravity_client.run_subagent, prompt, chosen or antigravity_client.JIO_MODEL, timeout)
         except jio_models.ModelChoiceError as e:
@@ -172,6 +174,7 @@ async def delegate_task(
     target: Literal["auto", "antigravity", "gemini_argon", "gemini_animation", "gemini_research", "gemini_ege", "google_flow"],
     prompt: str,
     model: Optional[str] = None,
+    effort: Optional[Literal["low", "medium", "high", "xhigh"]] = None,
     model_reason: Optional[str] = None,
     save_as: Optional[str] = None,
     save_dir: Optional[str] = None,
@@ -250,7 +253,7 @@ async def delegate_task(
         )
     else:
         return await ask_antigravity(
-            prompt=prompt, model=model, model_reason=model_reason, mode="subagent", timeout=timeout
+            prompt=prompt, model=model, effort=effort, model_reason=model_reason, mode="subagent", timeout=timeout
         )
 
 _ASK_AGENT_DOC = (
@@ -273,15 +276,16 @@ async def ask_agent(
     timeout: int = 900,
     role: Optional[str] = None,
     model: Optional[str] = None,
+    effort: Optional[Literal["low", "medium", "high", "xhigh"]] = None,
     model_reason: Optional[str] = None
 ) -> str:
     """Описание инструмента — _ASK_AGENT_DOC (из реестра агентов)."""
-    if model and agent_hub._canon(to) != "antigravity":
-        return "Отказ моста: параметры model и model_reason есть только у antigravity (Antigravity Jio)."
+    if (model or effort) and agent_hub._canon(to) != "antigravity":
+        return "Отказ моста: параметры model, effort и model_reason есть только у antigravity (Antigravity Jio)."
     try:
         return await agent_hub.ask(to, prompt, sender="claude", depth=1, cwd=cwd, session=session,
                                    save_as=save_as, timeout=timeout, role=role,
-                                   model=model, model_reason=model_reason)
+                                   model=model, effort=effort, model_reason=model_reason)
     except agent_hub.HubError as e:
         return f"Отказ моста: {e}"
     except Exception as e:

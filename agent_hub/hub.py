@@ -141,7 +141,8 @@ async def ask(target: str, prompt: str, *, sender: str = _base.CLAUDE, depth: Op
               project_id: Optional[str] = None, new_chat: bool = True,
               role: Optional[str] = None, model_reason: Optional[str] = None, **kw) -> str:
     """Отправить задачу агенту target и дождаться ответа. role — роль Antigravity Jio (jio_roles.json).
-    model и model_reason — другая модель Antigravity Jio и зачем она нужна (rules.json → jio_models)."""
+    model, effort, model_reason — модель Antigravity Jio, уровень рассуждений и зачем нужна модель сильнее
+    основной (rules.json → jio_models)."""
     target = _base._canon(target)
     role_key = _roles.normalize_jio_role(role)
     sender = _base._canon(sender or _base.CLAUDE)
@@ -162,13 +163,13 @@ async def ask(target: str, prompt: str, *, sender: str = _base.CLAUDE, depth: Op
         raise _base.HubError(block)
     if role_key and target != "antigravity":
         raise _base.HubError("Параметр role есть только у antigravity (Antigravity Jio).")
-    if target == "antigravity" and model:
+    if target == "antigravity" and (model or effort):
         if conversation_id:
-            raise _base.HubError("В существующем чате Jio модель не меняется: уберите model или начните новый чат.")
+            raise _base.HubError("В существующем чате Jio модель не меняется: уберите model и effort или начните новый чат.")
         try:
             # Человек выбирает модель без объяснений, агент (и Claude Code) пишет причину.
             model = _jio_models().check_choice(
-                model, model_reason, need_reason=sender not in _base.HUMAN_SENDERS or sender == _base.CLAUDE,
+                model, model_reason, effort, need_reason=sender not in _base.HUMAN_SENDERS or sender == _base.CLAUDE,
                 rules=_routing.load_rules())
         except RuntimeError as e:
             raise _base.HubError(str(e))
