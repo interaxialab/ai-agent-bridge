@@ -3442,7 +3442,11 @@ def check_onboarding_and_rights() -> list[str]:
             errors.append("единственный Antigravity должен работать в общем режиме")
         _l, r = ob.build({"agents": ["claude", "codex"], "rights": "everyone"}, found, base)
         text = json.dumps(r["agent_guide"], ensure_ascii=False)
-        if not {"codex_jio", "vids", "music", "voice", "hermes"} <= set(r["disabled_agents"]) or "codex" in r["disabled_agents"]:
+        local, r2 = ob.build({"agents": ["claude", "codex", "codex_jio", "vids", "voice"], "voice_engine": "elevenlabs"}, found, base)
+        if {"codex_jio", "vids", "voice"} & set(r2["disabled_agents"]) or "music" not in r2["disabled_agents"] or not ok("claude", "vids", r2) \
+                or ok("claude", "music", r2) or not local["CODEX_JIO_HOME"].endswith(".codex-2") or local["VOICE_ENGINE"] != "elevenlabs":
+            errors.append(f"второй Codex и медиа по выбору: {r2['disabled_agents']} {local}")
+        if not {"codex_jio", "vids", "music", "voice"} <= set(r["disabled_agents"]) or not {"hermes"} <= set(r["disabled_agents"]) or "codex" in r["disabled_agents"]:
             errors.append(f"установка с одним Codex: выключены {r['disabled_agents']}")
         if "luna" not in text or any(n in text for n in ("codex_jio", "hermes", "antigravity", "vids", "бесплатный")):
             errors.append(f"таблица задач не под этот ПК: {text}")
@@ -3454,14 +3458,15 @@ def check_onboarding_and_rights() -> list[str]:
     for bad in ({"agents": []}, {"agents": ["kimi"]}, {"agents": trio, "max_depth": 0}, {"agents": trio, "rights": "all"},
                 {"agents": trio, "rights": "custom", "custom_rights": {"hermes": ["flow"]}},
                 {"agents": trio + ["flow"], "rights": "custom", "custom_rights": {"flow": ["hermes"]}},
-                {"agents": trio, "claude_inbound": ["argon"]}):
+                {"agents": trio, "claude_inbound": ["argon"]}, {"agents": ["claude", "codex_jio"]},
+                {"agents": ["claude", "voice"], "voice_engine": "x"}):
         try:
             ob.build(bad, found, base)
             errors.append(f"ответы должны быть отклонены: {bad}")
         except ob.AnswerError:
             pass
     ids = [q["id"] for q in ob.questions({**found, "agents": {**found["agents"], "antigravity": "x"}})]
-    if not {"agents", "rights", "custom_rights", "claude_inbound", "antigravity_shared", "google_account"} <= set(ids):
+    if not {"agents", "rights", "custom_rights", "claude_inbound", "antigravity_shared", "google_account", "codex_second", "voice_engine"} <= set(ids):
         errors.append(f"вопросы установки неполные: {ids}")
 
     root = str(c.BRIDGE_ROOT)
@@ -4543,6 +4548,85 @@ def check_vids_bridge() -> list[str]:
     return errors
 
 
+def check_bundled_media_tools() -> list[str]:
+    """Встроенные музыка и озвучка: аккаунт, задача, точка повтора трека, запрос к сервису. Без сети, трат и звука."""
+    import base64
+    import subprocess
+    from types import SimpleNamespace
+    from unittest.mock import patch
+
+    import bridge_config as c
+    import numpy as np
+    import requests
+    from agents import _media
+    sys.path.insert(0, str(c.GEMINI_BRIDGE_DIR))
+    import flow_bridge as fb
+    import flow_music as fm
+    import voice_tool as vt
+
+    errors: list[str] = []
+    plan = {"ok": True, "email": "a@example.com", "profile_dir": "Default", "disabled_emails": ["off@example.com"]}
+    profiles = [{"email": e, "profile_dir": d, "name": ""} for e, d in (("b@example.com", "Profile 1"), ("off@example.com", "Profile 2"))]
+    with patch.object(fb, "_resolve_flow_account_plan", return_value=plan), patch.object(fb, "_read_flow_local_profiles", return_value=profiles):
+        if fb.account_profile() != ("a@example.com", "Default") or fb.account_profile("B@example.com") != ("b@example.com", "Profile 1"):
+            errors.append("account_profile: не тот профиль")
+        for mail in ("off@example.com", "none@example.com"):
+            try:
+                fb.account_profile(mail)
+                errors.append(f"account_profile: принят {mail}")
+            except RuntimeError:
+                pass
+    with tempfile.TemporaryDirectory() as tmp:
+        own = Path(tmp, "own.py")
+        own.write_text("", encoding="utf-8")
+        for value, want in ((str(own), own), ([str(Path(tmp, "gone.py")), str(own)], own), ([], c.GEMINI_BRIDGE_DIR / "voice_tool.py")):
+            with patch.object(c, "setting", lambda _n, _d="", v=value: v):
+                if _media.tool("VOICE_TOOL", "voice_tool.py") != want:
+                    errors.append(f"инструмент для {value}")
+        with patch.object(fm, "HOME", Path(tmp)):
+            job = fm.new_job("rain", "rain", duration=20, style="playful")
+            if "rain" not in (text := fm.full_prompt(job)) or "no vocals" not in text or fm.jobs() != [job]:
+                errors.append(f"flow_music: задача {job}")
+            for bad in (dict(prompt="x", slug="Bad Slug"), dict(prompt="", slug="a", style="none"), dict(prompt="x", slug="a", duration=999)):
+                try:
+                    fm.new_job(**bad)
+                    errors.append(f"flow_music: принята {bad}")
+                except SystemExit:
+                    pass
+        sr = 8000
+        t = np.arange(sr * 40) / sr
+        beat = np.where(t % 2 < 0.2, 1.0, 0.1) * np.where(t < 30, 1, 0.01) * np.sin(2 * np.pi * 220 * t)
+        end, step = fm.loop_points(beat.astype(np.float32), sr, 1.5)
+        if not 28 <= end <= 32 or min(step % 2, 2 - step % 2) > 0.05:
+            errors.append(f"flow_music: конец музыки {end}, шаг повтора {step} не в ритме")
+
+        sent: list = []
+        reply = {"steps": [{"content": [{"type": "audio", "data": base64.b64encode(b"RIFF").decode()}]}]}
+
+        def post(url, **kw):
+            sent.append((url, kw))
+            return SimpleNamespace(ok=True, status_code=200, text="", content=b"MP3", json=lambda: reply)
+        src = Path(tmp, "t.txt")
+        src.write_text("Привет", encoding="utf-8")
+        with patch.object(requests, "post", post), patch.object(vt, "get_secret", lambda *a, **k: "k"), \
+             patch.object(subprocess, "run", lambda *a, **k: SimpleNamespace(stdout=k.get("input"))), patch("builtins.print"):
+            for preset, want, key in (("gemini", b"RIFF", "x-goog-api-key"), ("elevenlabs", b"MP3", "xi-api-key")):
+                out = Path(tmp, preset + ".mp3")
+                vt.main(["--file", str(src), "--out", str(out), "--preset", preset])
+                if out.read_bytes() != want or key not in sent[-1][1]["headers"] or "Привет" not in json.dumps(sent[-1][1]["json"], ensure_ascii=False):
+                    errors.append(f"voice_tool: {preset} {sent[-1:]}")
+                try:
+                    vt.main(["--file", str(src), "--out", str(out), "--preset", preset])
+                    errors.append("voice_tool: готовый файл перезаписан")
+                except SystemExit:
+                    pass
+        if len(sent) != 2:
+            errors.append(f"voice_tool: лишние запросы {len(sent)}")
+    if not errors:
+        print("[PASS] встроенные музыка и озвучка: аккаунт, задача, повтор в ритме, запрос к сервису")
+    return errors
+
+
 def check_media_agents() -> list[str]:
     """Исполнители vids, music, voice: видны всем агентам, неверная задача не доходит до трат, из-под Jio — через службу."""
     import asyncio
@@ -4569,8 +4653,7 @@ def check_media_agents() -> list[str]:
             return True
         return False
 
-    with tempfile.TemporaryDirectory() as tmp, patch.object(_media, "OUT", Path(tmp)), \
-         patch.object(music, "_tool", lambda: Path(tmp, "flow_music.py")):  # сам инструмент лежит в другой папке
+    with tempfile.TemporaryDirectory() as tmp, patch.object(_media, "OUT", Path(tmp)):
         runs = []
 
         def fake_script(args, timeout, cwd=None, **env):
@@ -4587,8 +4670,11 @@ def check_media_agents() -> list[str]:
             errors += [f"{a.AGENT.name}: принята неверная задача {p[:50]}" for a, p in bad if not refused(a, p)]
             if runs:
                 errors.append("неверная задача дошла до запуска")
-            if not call(voice, "Привет", save_as="v.mp3").endswith("v.mp3") or "cat" not in runs[-1]:
+            if not call(voice, "Привет", save_as="v.mp3").endswith("v.mp3") or "--preset" in runs[-1]:
                 errors.append(f"voice: не тот запуск {runs[-1:]}")
+            call(voice, '{"text": "Привет", "preset": "x"}')
+            if runs[-1][-2:] != ["--preset", "x"]:
+                errors.append(f"voice: preset не передан {runs[-1]}")
             answer = call(music, '{"prompt": "--calm", "duration": 12, "style": "none"}', save_as="m.wav")
             if not (Path(tmp) / "m.wav").exists() or "12" not in runs[-1] or runs[-1][-2:] != ["--", "--calm"]:
                 errors.append(f"music: {answer} {runs[-1]}")
@@ -4938,7 +5024,7 @@ FAST_CHECKS = (
     "check_reliability_failures_restart_orphans",
     "check_security_store_and_routing", "check_google_ui_december_2026",
     "check_desktop_store_apps", "check_desktop_select_and_point", "check_desktop_mouse_and_text",
-    "check_vids_bridge", "check_media_agents", "check_codex_agent", "check_codex_priority_and_models", "check_jio_waits_for_hub_tools", "check_jio_orchestrator", "check_silent_media",
+    "check_vids_bridge", "check_media_agents", "check_bundled_media_tools", "check_codex_agent", "check_codex_priority_and_models", "check_jio_waits_for_hub_tools", "check_jio_orchestrator", "check_silent_media",
 )
 LIVE_CHECKS = (
     "check_gemini_shortcut_and_processes", "check_mcp_configs", "check_agent_docs_match_rules",

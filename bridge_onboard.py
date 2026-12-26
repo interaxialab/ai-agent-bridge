@@ -32,12 +32,16 @@ RULES_BASE = cfg.HUB_DIR / "rules.json"
 RULES_LOCAL = cfg.HUB_DIR / "rules.local.json"
 
 # Кто бывает в мостах: senders могут сами отправлять задачи, workers только выполняют.
-SENDERS = ("claude", "antigravity", "codex", "deepseek", "hermes")
-WORKERS = ("argon", "neon", "flow")
-TITLES = {"claude": "Claude Code", "antigravity": "Antigravity", "codex": "GPT Codex", "deepseek": "DeepSeek Harness", "hermes": "Hermes",
-          "argon": "Gemini Argon (в Chrome)", "neon": "Gemini Neon (в Chrome)", "flow": "Google Flow, видео (в Chrome)"}
+SENDERS = ("claude", "antigravity", "codex", "codex_jio", "deepseek", "hermes")
+GOOGLE = ("argon", "neon", "flow", "vids", "music")   # работают через вход Google в отдельном Chrome
+WORKERS = (*GOOGLE, "voice")
+FFMPEG = ("vids", "music", "voice")
+TITLES = {"claude": "Claude Code", "antigravity": "Antigravity", "codex": "GPT Codex", "codex_jio": "Второй GPT Codex (отдельный вход в ChatGPT)", "deepseek": "DeepSeek Harness", "hermes": "Hermes",
+          "argon": "Gemini Argon (в Chrome)", "neon": "Gemini Neon (в Chrome)", "flow": "Google Flow, видео (в Chrome)",
+          "vids": "Google Vids, монтаж роликов (в Chrome)", "music": "Google Flow Music, музыка (в Chrome)",
+          "voice": "Озвучка текста (Gemini или ElevenLabs, нужен ключ API)"}
 PIP = {"mcp": "mcp", "playwright": "playwright", "psutil": "psutil", "win32api": "pywin32", "PIL": "pillow",
-       "uiautomation": "uiautomation", "requests": "requests", "yaml": "pyyaml"}
+       "uiautomation": "uiautomation", "requests": "requests", "numpy": "numpy", "yaml": "pyyaml"}
 
 
 def _run(cmd: list, timeout: int = 30) -> str:
@@ -74,12 +78,15 @@ def detect() -> dict:
     pw = npm_root / "@playwright" / "mcp" / "cli.js" if npm_root else None
     claude = claude_client.get_claude_exe()
     import bridge_setup
+    chrome = str(cfg.CHROME_EXE) if cfg.CHROME_EXE.is_file() else None
+    ffmpeg = shutil.which("ffmpeg") if shutil.which("ffprobe") else None
+    codex = str(cfg.CODEX_EXE) if cfg.CODEX_EXE.is_file() else None
     return {
         "windows": sys.getwindowsversion().build,
         "python": {"path": str(cfg._this_python()), "version": sys.version.split()[0], "ok": sys.version_info >= (3, 10),
                    "from_store": "windowsapps" in sys.executable.lower()},
         "missing_pip": sorted(p for m, p in PIP.items() if importlib.util.find_spec(m) is None),
-        "node": node, "chrome": str(cfg.CHROME_EXE) if cfg.CHROME_EXE.is_file() else None,
+        "node": node, "chrome": chrome, "ffmpeg": ffmpeg,
         "agent_desktop": str(ad) if ad and ad.is_file() else None,
         "playwright_mcp": str(pw) if pw and pw.is_file() else None,
         "desktop_dir": str(_desktop_dir()),
@@ -87,10 +94,10 @@ def detect() -> dict:
             "claude": claude or (str(cfg.CLAUDE_JSON) if cfg.CLAUDE_JSON.is_file() else None),
             "antigravity": next((str(p) for p in (second_agy, own_agy)
                                  if (p / "resources" / "bin" / "language_server.exe").is_file()), None),
-            "codex": str(cfg.CODEX_EXE) if cfg.CODEX_EXE.is_file() else None,
+            "codex": codex, "codex_jio": codex,
             "deepseek": paths.DSH_EXE if os.path.isfile(paths.DSH_EXE) else None,
             "hermes": paths.HERMES_EXE if os.path.isfile(paths.HERMES_EXE) else None,
-            **{w: (str(cfg.CHROME_EXE) if cfg.CHROME_EXE.is_file() else None) for w in WORKERS},
+            **{w: chrome if w not in FFMPEG else chrome and ffmpeg for w in GOOGLE}, "voice": ffmpeg,
         },
         "antigravity_second_user": (second_agy / "resources" / "bin" / "language_server.exe").is_file(),
         "other_bridge_copies": bridge_setup.foreign_copies(),
@@ -105,8 +112,10 @@ def questions(found: Optional[dict] = None) -> list:
     senders = [a for a in have if a in SENDERS]
     qs = [
         {"id": "agents", "ask": "Каких агентов подключить к мосту?",
-         "options": {a: TITLES[a] for a in have}, "multiple": True, "default": senders,
-         "note": "Gemini и Flow работают через ваш вход Google в отдельном окне Chrome; проверьте условия сервиса."},
+         "options": {a: TITLES[a] for a in have}, "multiple": True, "default": [a for a in senders if a != "codex_jio"],
+         "note": "Gemini, Flow, Vids и Music работают через ваш вход Google в отдельном окне Chrome; проверьте условия сервиса. "
+                 "Flow, Vids, Music и озвучка тратят лимиты или деньги сервисов. Что умеет каждый — docs/media.md, "
+                 "docs/gemini_browser.md, второй Codex — docs/second_profile.md."},
         {"id": "rights", "ask": "Кто кому может давать задачи?", "default": "claude_only",
          "options": {"claude_only": "Только Claude Code и вы сами: остальные агенты лишь выполняют",
                      "everyone": "Все агенты, кроме чисто исполнителей, могут давать задачи друг другу",
@@ -131,8 +140,18 @@ def questions(found: Optional[dict] = None) -> list:
         qs.insert(1, {"id": "antigravity_shared", "default": True,
                       "ask": "Antigravity один на вас и на мост: задачи агентов появятся в нём отдельными чатами и будут "
                              "расходовать вашу квоту. Подходит?", "note": "Нет — агент antigravity останется выключен."})
-    if any(found["agents"].get(w) for w in WORKERS):
-        qs.append({"id": "google_account", "if": "среди агентов есть argon, neon или flow",
+    if "codex_jio" in have:
+        qs.append({"id": "codex_second", "if": "среди агентов есть codex_jio", "default": "folder",
+                   "ask": "Где будет вход второго Codex?",
+                   "options": {"folder": "Отдельная папка .codex-2 у того же пользователя Windows: проще всего",
+                               "windows_user": "Второй пользователь Windows «Jio»: полностью отдельное окно и браузер"},
+                   "note": "Для отдельного рабочего аккаунта, а не для обхода лимитов. Входит человек сам."})
+    if "voice" in have:
+        qs.append({"id": "voice_engine", "if": "среди агентов есть voice", "default": "gemini",
+                   "ask": "Чем озвучивать текст?", "options": {"gemini": "Google Gemini TTS", "elevenlabs": "ElevenLabs"},
+                   "note": "Ключ человек добавит сам в «Хабе агентов» → «Ключи»: для кого — tts. В чат его не просить."})
+    if any(found["agents"].get(w) for w in GOOGLE):
+        qs.append({"id": "google_account", "if": "среди агентов есть argon, neon, flow, vids или music",
                    "ask": "Какая почта Google открыта в Chrome моста и есть ли у неё подписка Google AI?",
                    "default": {"email": "", "subscription": False},
                    "note": "Пароль не спрашивать: человек войдёт сам в открывшемся окне."})
@@ -146,14 +165,14 @@ class AnswerError(ValueError):
 
 
 def guide_for(rows: list, agents: list) -> list:
-    """Таблица «кому какую задачу» под подключённых агентов; второй Codex при установке не подключается, его задачи — у codex."""
+    """Таблица «кому какую задачу» под подключённых агентов. Задачи второго Codex записаны на codex: мост сам решает, кому из двух отдать."""
     out = []
     for task, who, how in rows:
         if "codex_jio" in who:
             who = who.replace("codex_jio", "codex")
         if "codex" in who:
             how = re.sub(r" (\(|— ).*", "", how)
-        names = [n for n in re.findall(r"[a-z_]+", who) if n in SENDERS + WORKERS + ("vids", "music", "voice")]
+        names = [n for n in re.findall(r"[a-z_]+", who) if n in SENDERS + WORKERS]
         have = [n for n in names if n in agents]
         if who.startswith("другая семья"):
             if len(have) == len(names):
@@ -175,7 +194,14 @@ def build(ans: dict, found: dict, rules: dict) -> tuple:
     absent = [a for a in agents if not found["agents"].get(a)]
     if absent:
         raise AnswerError(f"agents: на этом ПК не найдены {absent}")
+    if "codex_jio" in agents and "codex" not in agents:
+        raise AnswerError("codex_jio: это второй Codex, выберите и первый (codex)")
     senders = [a for a in agents if a in SENDERS]
+
+    def choice(key: str, *options: str) -> str:
+        if (value := ans.get(key, options[0])) not in options:
+            raise AnswerError(f"{key}: нужно одно из {', '.join(options)}")
+        return value
 
     def targets(sender: str, names) -> list:
         wrong = [n for n in names if n not in agents or n == sender or n == "claude"]
@@ -242,6 +268,14 @@ def build(ans: dict, found: dict, rules: dict) -> tuple:
                       ("CHROME_EXE", "chrome")):
         if found.get(key):
             local[name] = found[key]
+    if "codex_jio" in agents:
+        own = choice("codex_second", "folder", "windows_user") == "folder"
+        local["CODEX_JIO_HOME"] = str(cfg.OWNER_HOME / ".codex-2" if own else cfg.OWNER_HOME.parent / "Jio" / ".codex")
+    if "voice" in agents:
+        local["VOICE_ENGINE"] = choice("voice_engine", "gemini", "elevenlabs")
+    second_start = cfg.BRIDGE_ROOT / "second_antigravity.ps1"
+    if "antigravity" in agents and found["antigravity_second_user"] and second_start.is_file():
+        local["JIO_START_SCRIPT"] = str(second_start)
     project = str(ans.get("project_dir") or "").strip()
     if project:
         if not Path(project).is_dir():

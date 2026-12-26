@@ -107,6 +107,21 @@ def _read_flow_local_profiles() -> list[dict]:
     return out
 
 
+def account_profile(email: str = "") -> tuple:
+    """(почта, папка профиля Chrome) для Vids и Flow Music; без почты — активный аккаунт Flow. Запасных нет: проекты и права — у одного."""
+    plan = _resolve_flow_account_plan()
+    if not email:
+        if not plan.get("profile_dir"):
+            raise RuntimeError("В Chrome Flow Studio нет ни одного аккаунта: войдите в нём в Google.")
+        return plan.get("email") or "", plan["profile_dir"]
+    if email.lower() in [e.lower() for e in plan.get("disabled_emails") or []]:
+        raise RuntimeError(f"{email} отключён в правилах моста")
+    for p in _read_flow_local_profiles():
+        if p["email"].lower() == email.lower():
+            return p["email"], p["profile_dir"]
+    raise RuntimeError(f"В Chrome Flow Studio нет профиля {email}: войдите в нём один раз вручную.")
+
+
 def _ensure_hub_imported():
     hub_dir_str = str(HUB_DIR)
     if hub_dir_str not in sys.path:

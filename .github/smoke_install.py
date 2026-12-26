@@ -36,6 +36,7 @@ assert found["python"]["ok"] and not found["missing_pip"] and not found["other_b
 assert found["agents"]["claude"] and not found["agents"]["hermes"], found["agents"]
 ids = [q["id"] for q in json.loads(onboard("questions"))]
 assert {"agents", "rights"} <= set(ids), ids
+assert bool(found["agents"]["voice"]) == bool(found["ffmpeg"]), found
 
 answers = ROOT / "answers.json"
 answers.write_text(json.dumps({"agents": ["claude", "hermes"]}), encoding="utf-8")

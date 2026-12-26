@@ -34,6 +34,8 @@ python -m pip install -r requirements.txt
 npm install -g agent-desktop @playwright/mcp
 python bridge_onboard.py detect
 ```
+- `ffmpeg: null` — агенты `vids`, `music` и `voice` недоступны. Если человеку нужны монтаж, музыка или озвучка, предложите
+  `winget install --id Gyan.FFmpeg -e`, откройте новый терминал и повторите `detect`.
 - `npm` нужен только для управления программами (`agent-desktop`) и фонового браузера. Без них мост работает.
 - `other_bridge_copies` не пустой — **мост уже подключён из другой папки. Остановитесь** и скажите человеку. Установщик сам
   ничего не тронет; `-Takeover` используйте, только если человек прямо попросил заменить старую копию.
@@ -50,6 +52,15 @@ python bridge_onboard.py questions
 - `if` — задавайте, только если условие выполнено;
 - `note` — скажите человеку, это про риск или расход лимитов.
 
+Перед вопросом «каких агентов подключить» коротко объясните, что есть. Решает человек, ничего не навязывайте и не пропускайте:
+
+| Агент | Коротко | Подробно |
+|---|---|---|
+| `argon`, `neon` | Gemini на сайте, в отдельном Chrome: поиск, расчёты, анимации | [docs/gemini_browser.md](docs/gemini_browser.md) |
+| `flow`, `vids`, `music`, `voice` | видео, монтаж, музыка, озвучка; тратят лимиты сервисов | [docs/media.md](docs/media.md) |
+| `codex_jio` | второй Codex с отдельным входом, например рабочим | [docs/second_profile.md](docs/second_profile.md) |
+| второй Antigravity | отдельное окно под вторым пользователем Windows; настраивается до шага 4 | [docs/second_profile.md](docs/second_profile.md) |
+
 Главное — **кто кому может давать задачи**:
 
 | Ответ | Что значит |
@@ -65,7 +76,7 @@ python bridge_onboard.py questions
 
 ```json
 {
-  "agents": ["claude", "antigravity", "hermes"],
+  "agents": ["claude", "codex", "codex_jio", "antigravity", "hermes", "argon", "vids", "voice"],
   "antigravity_shared": true,
   "rights": "custom",
   "custom_rights": {"antigravity": ["hermes"], "hermes": []},
@@ -75,10 +86,12 @@ python bridge_onboard.py questions
   "project_dir": "C:\\Users\\name\\project",
   "autostart": true,
   "shortcuts": true,
+  "codex_second": "folder",
+  "voice_engine": "gemini",
   "google_account": {"email": "", "subscription": false}
 }
 ```
-Ответы, которых нет, берутся по умолчанию. Чтобы ограничить и Claude Code, добавьте в `custom_rights` строку `"claude"`; без неё
+Это пример со всем сразу: оставьте только то, что выбрал человек. Ответы, которых нет, берутся по умолчанию. Чтобы ограничить и Claude Code, добавьте в `custom_rights` строку `"claude"`; без неё
 он пишет всем подключённым.
 
 ## 4. Показать права и записать
@@ -109,13 +122,17 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\bridge.ps1 doctor
 1. Человек переподключает MCP: в Claude Code — новая сессия или `/mcp` → Reconnect, Codex, Antigravity и Hermes — перезапуск.
 2. Вызовите `bridge_status` (сервер `team_bridge`) или `list_agents` (сервер `agent_hub`): должны быть видны только разрешённые агенты.
 3. С согласия человека отправьте одному подключённому агенту пробную задачу «ответь словом готово»: она расходует его лимит.
-4. Для Gemini и Flow откроется отдельное окно Chrome: человек входит в Google сам. Окна агентов показывает `bridge.ps1 show`.
+4. Для Gemini, Flow, Vids и музыки откроется отдельное окно Chrome: человек входит в Google сам. Окна агентов показывает
+   `bridge.ps1 show`. Проверить вход без трат: `python gemini_bridge\vids_bridge.py check`, `python gemini_bridge\flow_music.py check`.
+5. Для озвучки человек сам добавляет ключ в «Хабе агентов» → «Ключи» (для кого — `tts`). Для второго Codex — входит по
+   [docs/second_profile.md](docs/second_profile.md) и повторяет `bridge.ps1 install`, чтобы и он видел мост.
+6. Flow, Vids с ИИ-клипами, музыку и озвучку для проверки не запускайте: они тратят лимиты. Только если человек попросил.
 
 ## 7. Отчёт
 Скажите, какие агенты подключены, кто кому может писать, что проверено, а что нет, и удалите `answers.json`.
 
 ## Потом
-- **Сменить права:** повторите шаги 3–5 и перезапустите (`bridge.ps1 restart`), затем переподключите MCP.
+- **Сменить права или добавить агента:** повторите шаги 3–5 и перезапустите (`bridge.ps1 restart`), затем переподключите MCP.
   Посмотреть текущие — `python bridge_onboard.py rights`.
 - **Обновить:** `git pull`, затем `bridge.ps1 install` и `bridge.ps1 restart`. Личные настройки и права не затираются.
 - **Удалить:** `bridge.ps1 stop`; уберите серверы `team_bridge`, `gemini_desktop`, `agent_hub`, `bridge_browser` из настроек

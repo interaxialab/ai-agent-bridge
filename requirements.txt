@@ -5,5 +5,6 @@ pywin32>=306; sys_platform == "win32"
 pillow>=10
 uiautomation>=2.0.20
 requests>=2.31
+numpy>=1.26
 pyyaml>=6
 tzdata

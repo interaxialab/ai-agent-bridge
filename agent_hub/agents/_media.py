@@ -55,12 +55,23 @@ def target(save_as: str | None, ext: str, stem: str) -> Path:
     if not p.is_absolute():
         p = OUT / p.name
     p = p.with_suffix(ext)
+    if p.parent == OUT:
+        OUT.mkdir(parents=True, exist_ok=True)
     if not p.parent.is_dir():
         fail(f"Нет папки {p.parent}")
     first, n = p, 2
     while p.exists():
         p, n = first.with_name(f"{first.stem}_v{n:02d}{ext}"), n + 1
     return p
+
+
+def tool(setting: str, bundled: str) -> Path:
+    """Инструмент: свой из bridge_local.json (путь или список путей), иначе из gemini_bridge."""
+    own = cfg.setting(setting, [])
+    for p in [own] if isinstance(own, str) else own:
+        if p and Path(p).is_file():
+            return Path(p)
+    return cfg.GEMINI_BRIDGE_DIR / bundled
 
 
 def script(args: list, timeout: int, cwd: Path | None = None, **env) -> str:

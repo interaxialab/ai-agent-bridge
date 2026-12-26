@@ -31,7 +31,7 @@ import bridge_config as cfg  # noqa: E402
 
 HOME_URL = "https://docs.google.com/videos/u/0/"
 PROJECT = re.compile(r"https://docs\.google\.com/videos/(?:u/\d+/)?d/[\w-]+")
-ACCOUNT = os.environ.get("VIDS_ACCOUNT") or "user1@example.com"
+ACCOUNT = os.environ.get("VIDS_ACCOUNT") or str(cfg.setting("VIDS_ACCOUNT", ""))   # пусто — активный аккаунт Flow
 ASPECTS = {"9:16": ("Создать вертикальное видео", "Вертикальное", (1080, 1920)),
            "16:9": ("Создать горизонтальное видео", "Горизонтальное", (1920, 1080))}
 NO_FFMPEG = "нет программы ffprobe: установите ffmpeg (winget install --id Gyan.FFmpeg -e) и перезапустите мост"
@@ -339,17 +339,16 @@ async def session(action):
     cfg.add_bridge_paths(cfg.HUB_DIR)
     from hub import AsyncResourceLock
     from playwright.async_api import async_playwright
-    if ACCOUNT.lower() in [e.lower() for e in fb._resolve_flow_account_plan().get("disabled_emails") or []]:
-        raise VidsError(f"{ACCOUNT} отключён в правилах моста")
-    prof = next((p for p in fb._read_flow_local_profiles() if (p.get("email") or "").lower() == ACCOUNT.lower()), None)
-    if not prof:
-        raise VidsError(f"В Chrome Flow Studio нет профиля {ACCOUNT}")
+    try:
+        email, profile = fb.account_profile(ACCOUNT)
+    except RuntimeError as e:
+        raise VidsError(str(e))
     b = fb.GoogleFlowBridge()
     async with AsyncResourceLock("flow", who="vids"):
         async with async_playwright() as pw:
-            browser = await b.connect_browser(pw, profile_dir=prof["profile_dir"])
-            if (fb._active_flow_profile_dir() or "").lower() != prof["profile_dir"].lower():
-                raise VidsError(f"Открыт другой профиль Chrome, нужен {ACCOUNT}")
+            browser = await b.connect_browser(pw, profile_dir=profile)
+            if (fb._active_flow_profile_dir() or "").lower() != profile.lower():
+                raise VidsError(f"Открыт другой профиль Chrome, нужен {email or profile}")
             page = await browser.contexts[0].new_page()
             await page.add_init_script(MUTE)
             cdp = await b._enable_background_emulation(page)
@@ -461,7 +460,7 @@ async def check() -> dict:
     async def act(v):
         await v.p.goto(HOME_URL, wait_until="domcontentloaded", timeout=45000)
         ok = bool(await v.find("Пустое видео", "button", 20))
-        return {"account": ACCOUNT, "ready": ok, "url": v.p.url.split("?")[0]}
+        return {"account": ACCOUNT or "активный аккаунт Flow", "ready": ok, "url": v.p.url.split("?")[0]}
     return await session(act)
 
 
