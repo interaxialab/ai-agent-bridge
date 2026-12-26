@@ -18,6 +18,7 @@ import asyncio
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -33,6 +34,7 @@ PROJECT = re.compile(r"https://docs\.google\.com/videos/(?:u/\d+/)?d/[\w-]+")
 ACCOUNT = os.environ.get("VIDS_ACCOUNT") or "user1@example.com"
 ASPECTS = {"9:16": ("Создать вертикальное видео", "Вертикальное", (1080, 1920)),
            "16:9": ("Создать горизонтальное видео", "Горизонтальное", (1920, 1080))}
+NO_FFMPEG = "нет программы ffprobe: установите ffmpeg (winget install --id Gyan.FFmpeg -e) и перезапустите мост"
 GEN_MAX = 3                 # новых ИИ-клипов за один запуск
 FONT = cfg.MEDIA_ROOT / "promo/templates/toolkit/assets/Bold.ttf"
 MENU = "[role=menuitem]"
@@ -79,6 +81,8 @@ def check_plan(plan: dict) -> list:
             errs.append(f"сцена {i}: в gen нужен prompt")
         if g and not 3 <= int(g.get("seconds", 5)) <= 15:
             errs.append(f"сцена {i}: gen.seconds — от 3 до 15")
+    if not shutil.which("ffprobe"):
+        errs.append(NO_FFMPEG)
     if errs:
         return errs
     ends = [0.0]
@@ -443,6 +447,8 @@ async def export_project(url: str, out: Path) -> dict:
     m = PROJECT.match(url)
     if not m:
         raise VidsError("Нужна ссылка вида https://docs.google.com/videos/d/…")
+    if not shutil.which("ffprobe"):
+        raise VidsError(NO_FFMPEG)
 
     async def act(v):
         await v.p.goto(m[0], wait_until="domcontentloaded", timeout=45000)

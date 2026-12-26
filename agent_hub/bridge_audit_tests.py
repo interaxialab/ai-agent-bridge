@@ -4491,11 +4491,16 @@ def check_vids_bridge() -> list[str]:
     """Мост Google Vids без браузера: ошибки плана ловятся до трат, надпись не выходит за кадр."""
     import asyncio
     import tempfile
+    from unittest.mock import patch
     sys.path.insert(0, str(HUB_DIR.parent / "gemini_bridge"))
     import vids_bridge as vb
     from PIL import Image
 
     errors: list[str] = []
+    if not vb.shutil.which("ffprobe"):  # чистый ПК без ffmpeg: длину картинки подставляем, остальное проверяется так же
+        with patch.object(vb.shutil, "which", lambda _n: "ffprobe"), \
+             patch.object(vb, "probe", lambda _p: {"duration": 0.04, "size": "90x160", "audio": False}):
+            return check_vids_bridge()
     gen = {"gen": {"prompt": "a ball", "seconds": 3}}
     with tempfile.TemporaryDirectory() as tmp:
         pic = Path(tmp) / "p.png"
@@ -4512,6 +4517,9 @@ def check_vids_bridge() -> list[str]:
         }
         if e := vb.check_plan(good):
             errors.append(f"vids: верный план отклонён: {e}")
+        with patch.object(vb.shutil, "which", lambda _n: None):
+            if not any("ffmpeg" in e for e in vb.check_plan(good)):
+                errors.append("vids: без ffmpeg нет понятного отказа")
         errors += [f"vids: план пропущен: {name}" for name, plan in cases.items() if not vb.check_plan(plan)]
         opened = []
 
