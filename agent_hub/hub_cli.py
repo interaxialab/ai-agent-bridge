@@ -110,10 +110,10 @@ def main() -> int:
     s.add_argument("--timeout", type=int, default=900)
     s.add_argument("--aspect-ratio", default="9:16", choices=["9:16", "16:9", "1:1"])
     s.add_argument("--role", help="роль Antigravity Jio (только --to antigravity): см. agent_hub/jio_roles.json")
-    s.add_argument("--model", help="другая модель Antigravity Jio, если основной не хватает: см. hub_cli.py quota")
-    s.add_argument("--effort", choices=["low", "medium", "high", "xhigh"], help="уровень рассуждений Antigravity Jio")
-    s.add_argument("--model-reason", help="почему не хватает основной модели (обязательно вместе с --model)")
-    sub.add_parser("quota", help="лимиты Antigravity Jio и модели на выбор")
+    s.add_argument("--model", help="модель Antigravity Jio или Codex, если нужна не обычная: см. hub_cli.py quota")
+    s.add_argument("--effort", choices=["low", "medium", "high", "xhigh"], help="уровень рассуждений Antigravity Jio или Codex")
+    s.add_argument("--model-reason", help="почему не хватает обычной модели (обязательно для сильных моделей)")
+    sub.add_parser("quota", help="лимиты Antigravity Jio и Codex, модели на выбор")
     w = sub.add_parser("wait", help="дождаться задачи, отправленной через службу моста (из песочницы)")
     w.add_argument("task_id")
     sub.add_parser("log")
@@ -196,8 +196,9 @@ def main() -> int:
             print(f"{name:12} {hub.AGENTS[name]}")
         return 0
 
-    if (args.model or args.effort) and hub._canon(args.to) != "antigravity":
-        print("--model и --effort есть только у antigravity.", file=sys.stderr)
+    refusal = hub.param_refusal(args.to, args.model, args.effort)
+    if refusal:
+        print(refusal, file=sys.stderr)
         return 2
     prompt = args.prompt
     if args.prompt_file:

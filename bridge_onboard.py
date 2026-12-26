@@ -16,6 +16,7 @@ import argparse
 import importlib.util
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -31,9 +32,9 @@ RULES_BASE = cfg.HUB_DIR / "rules.json"
 RULES_LOCAL = cfg.HUB_DIR / "rules.local.json"
 
 # Кто бывает в мостах: senders могут сами отправлять задачи, workers только выполняют.
-SENDERS = ("claude", "antigravity", "deepseek", "hermes")
+SENDERS = ("claude", "antigravity", "codex", "deepseek", "hermes")
 WORKERS = ("argon", "neon", "flow")
-TITLES = {"claude": "Claude Code", "antigravity": "Antigravity", "deepseek": "DeepSeek Harness", "hermes": "Hermes",
+TITLES = {"claude": "Claude Code", "antigravity": "Antigravity", "codex": "GPT Codex", "deepseek": "DeepSeek Harness", "hermes": "Hermes",
           "argon": "Gemini Argon (в Chrome)", "neon": "Gemini Neon (в Chrome)", "flow": "Google Flow, видео (в Chrome)"}
 PIP = {"mcp": "mcp", "playwright": "playwright", "psutil": "psutil", "win32api": "pywin32", "PIL": "pillow",
        "uiautomation": "uiautomation", "requests": "requests", "yaml": "pyyaml"}
@@ -86,6 +87,7 @@ def detect() -> dict:
             "claude": claude or (str(cfg.CLAUDE_JSON) if cfg.CLAUDE_JSON.is_file() else None),
             "antigravity": next((str(p) for p in (second_agy, own_agy)
                                  if (p / "resources" / "bin" / "language_server.exe").is_file()), None),
+            "codex": str(cfg.CODEX_EXE) if cfg.CODEX_EXE.is_file() else None,
             "deepseek": paths.DSH_EXE if os.path.isfile(paths.DSH_EXE) else None,
             "hermes": paths.HERMES_EXE if os.path.isfile(paths.HERMES_EXE) else None,
             **{w: (str(cfg.CHROME_EXE) if cfg.CHROME_EXE.is_file() else None) for w in WORKERS},
@@ -143,6 +145,24 @@ class AnswerError(ValueError):
     pass
 
 
+def guide_for(rows: list, agents: list) -> list:
+    """Таблица «кому какую задачу» под подключённых агентов; второй Codex при установке не подключается, его задачи — у codex."""
+    out = []
+    for task, who, how in rows:
+        if "codex_jio" in who:
+            who = who.replace("codex_jio", "codex")
+        if "codex" in who:
+            how = re.sub(r" (\(|— ).*", "", how)
+        names = [n for n in re.findall(r"[a-z_]+", who) if n in SENDERS + WORKERS + ("vids", "music", "voice")]
+        have = [n for n in names if n in agents]
+        if who.startswith("другая семья"):
+            if len(have) == len(names):
+                out.append([task, who, how])
+        elif have:
+            out.append([task, " или ".join(have), how])
+    return out
+
+
 def build(ans: dict, found: dict, rules: dict) -> tuple:
     """Ответы → (добавить в bridge_local.json, новые правила). Ошибка в ответах — AnswerError, ничего не пишется."""
     known = SENDERS + WORKERS
@@ -195,7 +215,8 @@ def build(ans: dict, found: dict, rules: dict) -> tuple:
         return value
 
     new = json.loads(json.dumps(rules))
-    new.update(allow=allow, disabled_agents=sorted(["antigravity_main"] + [a for a in known if a not in agents]),
+    new.update(allow=allow, disabled_agents=sorted({"antigravity_main", *(a for a in (*known, *rules.get("allow", {})) if a not in agents)}),
+               agent_guide=guide_for(rules.get("agent_guide") or [], agents),
                open_inbound=["claude"] if inbound else [],
                max_depth=number("max_depth", 2, 1, 5), per_sender_per_hour=number("per_hour", 20, 1, 1000))
     g = ans.get("google_account") or {}
@@ -209,6 +230,7 @@ def build(ans: dict, found: dict, rules: dict) -> tuple:
     skip += [] if "claude" in agents else ["claude_mcp"]
     skip += [] if "antigravity" in agents else ["antigravity_mcp", "gemini_md"]
     skip += [] if "hermes" in agents else ["hermes_mcp"]
+    skip += [] if "codex" in agents else ["codex_mcp"]
     skip += [] if web and ("argon" in (allow.get("claude") or ["argon"])) else ["claude:gemini_desktop"]
     skip += [] if web and {"argon", "neon"} & set(allow["antigravity"]) else ["antigravity:gemini_desktop"]
     skip += [] if found.get("playwright_mcp") and found.get("chrome") else ["antigravity:bridge_browser"]

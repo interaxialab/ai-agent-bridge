@@ -1,6 +1,6 @@
 # Установка моста агентом
 
-Файл для ИИ-агента (Claude Code, Antigravity и других), которому человек сказал «установи этот мост». Идите по шагам и
+Файл для ИИ-агента (Claude Code, Codex, Antigravity и других), которому человек сказал «установи этот мост». Идите по шагам и
 говорите с человеком на его языке, коротко и без жаргона.
 
 ## Правила
@@ -38,7 +38,8 @@ python bridge_onboard.py detect
 - `other_bridge_copies` не пустой — **мост уже подключён из другой папки. Остановитесь** и скажите человеку. Установщик сам
   ничего не тронет; `-Takeover` используйте, только если человек прямо попросил заменить старую копию.
 - `python.from_store: true` или `python.ok: false` — вернитесь к шагу 1.
-- `agents` со значением `null` на этом ПК не найдены: их не предлагайте.
+- `agents` со значением `null` на этом ПК не найдены: их не предлагайте. Codex ищется там, куда его ставит
+  `npm install -g @openai/codex`; приложения из Microsoft Store для моста мало. Входит человек сам: `codex login`.
 
 ## 3. Вопросы человеку
 ```powershell
@@ -105,7 +106,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\bridge.ps1 doctor
 Если Windows или антивирус что-то спросит, решает человек.
 
 ## 6. Проверить
-1. Человек переподключает MCP: в Claude Code — новая сессия или `/mcp` → Reconnect, Antigravity и Hermes — перезапуск.
+1. Человек переподключает MCP: в Claude Code — новая сессия или `/mcp` → Reconnect, Codex, Antigravity и Hermes — перезапуск.
 2. Вызовите `bridge_status` (сервер `team_bridge`) или `list_agents` (сервер `agent_hub`): должны быть видны только разрешённые агенты.
 3. С согласия человека отправьте одному подключённому агенту пробную задачу «ответь словом готово»: она расходует его лимит.
 4. Для Gemini и Flow откроется отдельное окно Chrome: человек входит в Google сам. Окна агентов показывает `bridge.ps1 show`.
@@ -118,7 +119,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\bridge.ps1 doctor
   Посмотреть текущие — `python bridge_onboard.py rights`.
 - **Обновить:** `git pull`, затем `bridge.ps1 install` и `bridge.ps1 restart`. Личные настройки и права не затираются.
 - **Удалить:** `bridge.ps1 stop`; уберите серверы `team_bridge`, `gemini_desktop`, `agent_hub`, `bridge_browser` из настроек
-  MCP (`~/.claude.json`, `~/.gemini/config/mcp_config.json`, `config.yaml` Hermes), раздел между метками `bridge:begin` и
+  MCP (`~/.claude.json`, `~/.gemini/config/mcp_config.json`, `~/.codex/config.toml`, `config.yaml` Hermes), раздел между метками `bridge:begin` и
   `bridge:end` в `~/.gemini/GEMINI.md`, файл `Agent_Hub_Bridge.vbs` из автозагрузки, два ярлыка с рабочего стола и саму папку.
 
 ## Чего права не делают

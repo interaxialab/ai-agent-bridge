@@ -5,9 +5,10 @@
 список агентов отсюда. Чтобы добавить агента: файл-адаптер здесь и строка в rules.json → allow.
 
 Виды агентов:
-  direct — вызывается напрямую, без общей очереди (claude, antigravity);
+  direct — вызывается напрямую, без общей очереди (claude, antigravity, codex);
   local  — программа на этом ПК, задачи по очереди (замок), запасные модели из rules.json (deepseek, hermes);
-  web    — исполнитель в окне браузера: только выполняет задачи и никому не пишет (argon, neon, flow).
+  web    — исполнитель в окне браузера: только выполняет задачи и никому не пишет (argon, neon, flow, vids, music)
+           или через API (voice).
 """
 
 from __future__ import annotations
@@ -54,6 +55,7 @@ class Agent:
     inbound: bool = True      # можно ли писать этому агенту через мост (claude и antigravity_main — нет)
     in_app: bool = True       # показывать карточку в «Хабе агентов»
     no_delegate_outside: bool = False  # вне своей папки work/ не пересылает задачи дальше
+    not_ready: Optional[Callable[[], Optional[str]]] = None  # почему сейчас не ответит (мост возьмёт запасного); None — готов
     label: Optional[Callable[[Call], str]] = None  # подпись «кто ответил» для журнала
     order: int = 100
 

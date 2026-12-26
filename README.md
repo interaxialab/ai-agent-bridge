@@ -1,9 +1,9 @@
 # ai-agent-bridge
 
-Локальный мост для Windows: ИИ-агенты на одном компьютере (Claude Code, Antigravity, DeepSeek Harness, Hermes, Gemini и
-Google Flow в Chrome) дают друг другу задачи, пользуются общими инструментами и не мешают человеку за этим же ПК.
+Локальный мост для Windows: ИИ-агенты на одном компьютере (Claude Code, GPT Codex, Antigravity, DeepSeek Harness, Hermes,
+Gemini и Google Flow в Chrome) дают друг другу задачи, пользуются общими инструментами и не мешают человеку за этим же ПК.
 
-> Local Windows bridge that lets several AI agents (Claude Code, Antigravity, DeepSeek Harness, Hermes, Gemini / Flow in
+> Local Windows bridge that lets several AI agents (Claude Code, OpenAI Codex, Antigravity, DeepSeek Harness, Hermes, Gemini / Flow in
 > Chrome) call each other over MCP, share desktop and browser tools, and run their windows on a separate hidden desktop.
 > Docs and code comments are in Russian.
 
@@ -16,6 +16,13 @@ Google Flow в Chrome) дают друг другу задачи, пользую
 ## Что умеет
 - **Один вход для всех агентов** — `ask_agent(to, prompt)` через MCP или командную строку. Кто кому может писать, задаёт
   `agent_hub/rules.json`; цепочки ограничены по глубине, рекурсия отклоняется.
+- **GPT Codex в обе стороны** — агенты дают ему задачи, а он сам пишет другим. Работает в фоне через `codex exec`, меняет
+  файлы только в папке задачи.
+- **Модель под задачу** — таблица «кому какую задачу и на какой модели» в описании `ask_agent`. Дорогую модель агент берёт
+  только с письменной причиной; остаток лимита виден через `jio_quota`. Нужной модели на аккаунте нет — мост возьмёт
+  доступную и напишет об этом в ответе.
+- **Режим оркестрации Antigravity** — сильная модель составляет план, дешёвая выполняет рутину.
+- **Медиа без звука** — окна Chrome агентов запускаются с выключенным звуком, в самих файлах он остаётся.
 - **Очереди, повторы, запасные модели и агенты**, журнал и сквозной номер задачи.
 - **Скрытый рабочий стол** (`hidden_desktop.py`) — окна агентов открываются на отдельном рабочем столе Windows и не
   перекрывают вашу работу. Посмотреть — `bridge.ps1 show`.
@@ -30,7 +37,7 @@ Google Flow в Chrome) дают друг другу задачи, пользую
 - **«Хаб агентов»** — локальная страница: состояние, задачи, ключи, журнал.
 
 ## Установка
-**Проще всего — через агента.** Скажите своему Claude Code или Antigravity:
+**Проще всего — через агента.** Скажите своему Claude Code, Codex или Antigravity:
 
 > Установи мост из https://github.com/interaxialab/ai-agent-bridge по файлу INSTALL_AGENT.md. Спрашивай меня о правах агентов.
 
@@ -38,7 +45,8 @@ Google Flow в Chrome) дают друг другу задачи, пользую
 давать задачи Claude Code), покажет таблицу прав и после вашего согласия подключит всё сам. Пароли и ключи он не спрашивает.
 
 **Нужны:** Windows 10/11, Python 3.10+ (с python.org или через winget, не из Microsoft Store) и хотя бы один агент. Google
-Chrome и Node.js — для Gemini, Flow, фонового браузера и управления программами.
+Chrome и Node.js — для Gemini, Flow, фонового браузера и управления программами. Codex — `npm install -g @openai/codex`, затем
+`codex login`.
 
 <details><summary>Вручную</summary>
 
@@ -84,12 +92,41 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\bridge.ps1 start
 | Отправитель | Может писать |
 |---|---|
 | Claude Code, владелец (через team_bridge и «Хаб агентов») | всем, кроме `antigravity_main` |
-| `antigravity_main` | `antigravity`, `argon`, `deepseek`, `flow`, `hermes`, `neon` |
-| `antigravity` | `argon`, `deepseek`, `flow`, `hermes`, `neon` |
-| `deepseek` | `antigravity`, `argon`, `flow`, `hermes`, `neon` |
-| `hermes` | `antigravity`, `argon`, `deepseek`, `flow`, `neon` |
-| `argon`, `neon`, `flow` | никому — только выполняют задачи |
+| `antigravity_main` | `antigravity`, `argon`, `codex`, `codex_jio`, `deepseek`, `flow`, `hermes`, `music`, `neon`, `vids`, `voice` |
+| `antigravity` | `argon`, `codex`, `codex_jio`, `deepseek`, `flow`, `hermes`, `music`, `neon`, `vids`, `voice` |
+| `codex_jio` | `antigravity`, `argon`, `codex`, `deepseek`, `flow`, `hermes`, `music`, `neon`, `vids`, `voice` |
+| `codex` | `antigravity`, `argon`, `codex_jio`, `deepseek`, `flow`, `hermes`, `music`, `neon`, `vids`, `voice` |
+| `deepseek` | `antigravity`, `argon`, `codex`, `codex_jio`, `flow`, `hermes`, `music`, `neon`, `vids`, `voice` |
+| `hermes` | `antigravity`, `argon`, `codex`, `codex_jio`, `deepseek`, `flow`, `music`, `neon`, `vids`, `voice` |
+| `argon`, `neon`, `flow`, `vids`, `music`, `voice` | никому — только выполняют задачи |
+
+**Кому какую задачу и на какой модели**
+
+| Задача | Кому | Модель и уровень |
+|---|---|---|
+| короткий ответ, план, напоминание, Telegram | hermes | — |
+| расчёты, таблицы, офисные файлы | deepseek | — |
+| найти, перечислить, переформатировать, правка по образцу | codex | luna, low |
+| описать картинку или скриншот, написать текст | codex | terra, low–medium |
+| обычный код, тест, отладка | codex | sol, medium |
+| запутанный баг, большая правка | codex | sol, high |
+| sol на high не справилась или попросил владелец | codex | astra + model_reason |
+| прочитать много файлов, собрать сводку | antigravity | helium, effort low–medium |
+| ревью PR, безопасность, методика | antigravity | role; helium, effort high |
+| отладка с неочевидными связями | antigravity | carbon + model_reason |
+| большая задача из многих шагов | antigravity | orchestrator + model_reason |
+| архитектура, доказательство, аудит боевого кода | antigravity | neon + model_reason; если шагов много — orchestrator-neon |
+| второе независимое мнение | другая семья: после antigravity — codex, и наоборот | codex: sol, medium; antigravity: helium, high |
+| сложная физика и математика, HTML-анимация, поиск в интернете | argon или neon | — |
+| видео, монтаж, музыка, озвучка | flow | только если это и есть задача: тратит кредиты |
+
+Берегите лимиты: начинайте с самого дешёвого варианта и поднимайтесь на одну ступень, только если он не справился; одну задачу не отправляйте сразу нескольким агентам; давайте пути к файлам, а не их текст.
+
+Модели codex и codex_jio (model, effort): luna (low/medium/high, обычно medium) — простое и повторяемое: найти, перечислить, переформатировать, мелкая правка по образцу; расход в 20 раз меньше sol; terra (low/medium/high, обычно medium) — картинки, скриншоты, тексты; расход вдвое меньше sol; sol (low/medium/high/xhigh, обычно medium) — обычная: код, отладка, ревью; high — запутанный баг; astra (low/medium/high/xhigh, обычно medium) — только по просьбе владельца или если sol на high не справилась; расход в 4 раза больше sol. Без model — sol. Начинайте с дешёвой; astra и уровень xhigh — только с model_reason. Без подписки у codex_jio есть только luna: задача без model пойдёт на ней, а с явно указанной другой моделью — в codex; если и он недоступен, ответит luna с пометкой. Лимиты: `jio_quota` или `hub_cli.py quota`.
 <!-- agents-table:end -->
+
+После установки выключены: `codex_jio` (второй профиль Codex, например рабочий аккаунт), `vids` (монтаж в
+Google Vids), `music` и `voice` (этим двум нужны отдельные инструменты, которых в репозитории нет).
 
 ## Безопасность
 - Агенты получают доступ к программам и файлам вашего ПК. Давайте его только тем, кому доверяете.

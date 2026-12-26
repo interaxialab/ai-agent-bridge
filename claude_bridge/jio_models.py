@@ -111,6 +111,14 @@ def all_ids(rules: Optional[dict] = None) -> tuple:
     return tuple(dict.fromkeys([s["default"], s["fallback"], *ids]))
 
 
+def signed_by(model: str, rules: Optional[dict] = None) -> tuple:
+    """Кем ещё могут быть подписаны ответы этой модели: в режиме оркестрации рутину делает исполнитель."""
+    for f in settings(rules)["families"].values():
+        if model in [f["model"].format(effort=e) for e in f["efforts"]]:
+            return tuple(f.get("signed_by") or ())
+    return ()
+
+
 def _split(model: str, families: dict) -> tuple:
     """'carbon' → (carbon, None); 'gemini-4-carbon-low' → (carbon, low); неизвестная → (None, None)."""
     if model in families:
@@ -138,6 +146,8 @@ def check_choice(model: Optional[str], reason: Optional[str], effort: Optional[s
         raise ModelChoiceError(f"В model указан уровень {level}, а в effort — {effort}. Оставьте один.")
     effort = effort or level or f["effort"]
     if effort not in f["efforts"]:
+        if f["efforts"] == ["auto"]:
+            raise ModelChoiceError(f"У {name} уровень не выбирается: уберите effort.")
         raise ModelChoiceError(f"У {name} нет уровня «{effort}». Есть: {', '.join(f['efforts'])}.")
     if need_reason and not f.get("free") and len((reason or "").strip()) < s["reason_min_chars"]:
         raise ModelChoiceError(f"Для {name} нужен model_reason: почему не хватает основной модели. "
@@ -174,7 +184,7 @@ def quota_text(quota: Optional[dict]) -> str:
 
 
 def _rows(s: dict) -> list:
-    return [f"{n} ({'/'.join(f['efforts'])}, обычно {f['effort']}) — {f['when']}" for n, f in s["families"].items()]
+    return [n + ("" if f["efforts"] == ["auto"] else f" ({'/'.join(f['efforts'])}, обычно {f['effort']})") + f" — {f['when']}" for n, f in s["families"].items()]
 
 
 def choices_help(rules: Optional[dict] = None) -> str:

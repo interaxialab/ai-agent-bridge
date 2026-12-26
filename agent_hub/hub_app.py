@@ -70,6 +70,10 @@ def agent_status(name: str) -> dict:
     if name == "deepseek":
         ok = os.path.isfile(hub.DSH_EXE)
         return {"online": ok, "detail": "запуск без окна" if ok else "DeepSeek Harness не найден"}
+    if name in ("codex", "codex_jio"):
+        home = hub.cfg.CODEX_HOME if name == "codex" else hub.cfg.CODEX_JIO_HOME
+        ok = hub.cfg.CODEX_EXE.is_file() and (home / "auth.json").is_file()
+        return {"online": ok, "detail": "запуск без окна" if ok else "Codex не установлен или нет входа в ChatGPT"}
     if name == "hermes":
         ok = os.path.isfile(hub.HERMES_EXE)
         gw = any(p.startswith("hermes") for p in procs)

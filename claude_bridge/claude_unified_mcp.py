@@ -170,6 +170,34 @@ async def generate_flow_video(
     )
 
 @mcp.tool()
+async def make_vids_video(plan: Dict[str, Any], save_as: str) -> str:
+    """
+    Собрать ролик в редакторе Google Vids и скачать MP4 (1080p). Проект остаётся на Google Диске: его можно открыть и доправить руками.
+
+    План проверяется до открытия браузера. ИИ-клипы (gen) тратят секунды из 500 в месяц, не больше трёх новых за запуск;
+    при сбое не запускать заново вслепую: ссылка на проект есть в сообщении, его выгружает export_vids_video.
+
+    Args:
+        plan: {"title": имя, "aspect": "9:16" | "16:9", "scenes": [{"media": путь к клипу или картинке, "title": надпись,
+              "title_y": 0.2, "audio": путь к звуку, "seconds": длина}, {"gen": {"prompt": что в кадре, "seconds": 3–15}}]}
+        save_as: полный путь к .mp4.
+    """
+    import vids_bridge
+    return await vids_bridge.tool(vids_bridge.make(plan, vids_bridge.mp4_path(save_as)))
+
+@mcp.tool()
+async def export_vids_video(project_url: str, save_as: str) -> str:
+    """
+    Выгрузить готовый проект Google Vids в MP4 (например, после ручной правки). Ничего не меняет и лимиты не тратит.
+
+    Args:
+        project_url: ссылка https://docs.google.com/videos/d/…
+        save_as: полный путь к .mp4.
+    """
+    import vids_bridge
+    return await vids_bridge.tool(vids_bridge.export_project(project_url, vids_bridge.mp4_path(save_as)))
+
+@mcp.tool()
 async def delegate_task(
     target: Literal["auto", "antigravity", "gemini_argon", "gemini_animation", "gemini_research", "gemini_ege", "google_flow"],
     prompt: str,
@@ -260,8 +288,9 @@ _ASK_AGENT_DOC = (
     "Общий мост agent_hub: задача любому агенту на ПК с ожиданием ответа (журнал, очереди, правила).\n"
     "to — адресат:\n" + agent_hub.agents_help() + "\n"
     "role: только для antigravity — роль Jio: reviewer (ревью PR, вердикт), security (аудит безопасности по исходникам), architect (план и промты исполнителям), methodist (проверка физики и математики), researcher (ресерч с источниками), qa (тест интерфейса), video_review (ревью роликов), orchestrator (раздать подзадачам агентам и собрать итог).\n"
-    + agent_hub.jio_model_help() + "\n"
-    "cwd — рабочая папка агента (по умолчанию agent_hub/work/<агент>); session — продолжить сессию DeepSeek/Hermes.\n"
+    + agent_hub.jio_model_help() + "\n" + agent_hub.codex_model_help() + "\n"
+    + agent_hub.agent_guide(compact=True) + " " + agent_hub.SAVE_LIMITS + "\n"
+    "cwd — рабочая папка агента (по умолчанию agent_hub/work/<агент>); session — продолжить сессию DeepSeek/Hermes/Codex. codex_main — основной Codex в обход очереди: только если владелец сам попросил.\n"
     "Ответы пишутся в agent_hub/messages, журнал — agent_hub/log; вся цепочка задачи — task_chain."
 )
 
@@ -280,8 +309,9 @@ async def ask_agent(
     model_reason: Optional[str] = None
 ) -> str:
     """Описание инструмента — _ASK_AGENT_DOC (из реестра агентов)."""
-    if (model or effort) and agent_hub._canon(to) != "antigravity":
-        return "Отказ моста: параметры model, effort и model_reason есть только у antigravity (Antigravity Jio)."
+    refusal = agent_hub.param_refusal(to, model, effort)
+    if refusal:
+        return f"Отказ моста: {refusal}"
     try:
         return await agent_hub.ask(to, prompt, sender="claude", depth=1, cwd=cwd, session=session,
                                    save_as=save_as, timeout=timeout, role=role,
@@ -303,7 +333,7 @@ async def ask_hermes(prompt: str, cwd: Optional[str] = None, session: Optional[s
 
 @mcp.tool()
 async def jio_quota() -> str:
-    """Лимиты Antigravity Jio (5 часов и неделя), когда они сбросятся и какие модели можно выбрать. Лимиты не тратит."""
+    """Лимиты Antigravity Jio и обоих Codex (5 часов и неделя), когда они сбросятся и какие модели можно выбрать. Лимиты не тратит."""
     return await asyncio.to_thread(agent_hub.jio_quota)
 
 @mcp.tool()

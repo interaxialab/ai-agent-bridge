@@ -11,6 +11,8 @@
   claude_mcp       ~/.claude.json → mcpServers.team_bridge, mcpServers.gemini_desktop (Claude Code)
   antigravity_mcp  ~/.gemini/config/mcp_config.json → agent_hub, gemini_desktop, bridge_browser (основной Antigravity и Jio)
   hermes_mcp       hermes/config.yaml → mcp_servers.agent_hub
+  codex_mcp        ~/.codex/config.toml → mcp_servers.agent_hub (приложение и CLI Codex)
+  jio_access       права пользователя Jio на Python и браузер моста (только проверка)
   gemini_md        ~/.gemini/GEMINI.md — раздел ролей Jio между метками (шаблон agent_hub/antigravity_rules.md);
                    копия у Jio (окно Jio само копирует файл владельца при старте, install делает это сразу)
   startup_vbs      автозагрузка службы pc_bridge_service (через agent_hub/run_pc_bridge.vbs)
@@ -290,6 +292,101 @@ def _hermes_fix(ctx: Ctx) -> list[str]:
     return [f"{path}: mcp_servers.agent_hub"]
 
 
+# ---------------------------------------------------------------- Codex (TOML)
+
+def codex_server(name: str = "codex") -> dict:
+    if str(cfg.HUB_DIR) not in sys.path:
+        sys.path.insert(0, str(cfg.HUB_DIR))
+    from agents import codex
+    return codex.hub_server(name)
+
+
+def _codex_configs() -> list[tuple[str, Path]]:
+    """config.toml обоих Codex: второй — только если его папка уже есть (приложение или вход под Jio)."""
+    second = cfg.CODEX_JIO_HOME / "config.toml"
+    return [("codex", cfg.CODEX_CONFIG)] + ([("codex_jio", second)] if cfg.CODEX_JIO_HOME.is_dir() else [])
+
+
+def _toml(text: str) -> dict:
+    try:
+        import tomllib as toml  # Python 3.11+
+    except ImportError:
+        from pip._vendor import tomli as toml
+    return toml.loads(text)
+
+
+def _codex_check_one(name: str, path: Path) -> list[str]:
+    if not path.is_file():
+        return [f"нет файла {path}"]
+    try:
+        got = (_toml(path.read_text(encoding="utf-8")).get("mcp_servers") or {}).get("agent_hub")
+    except ValueError as exc:
+        return [f"{path} не разбирается: {exc}"]
+    if got is None:
+        return [f"{path}: нет mcp_servers.agent_hub"]
+    return [f"{path}: agent_hub.{k} = {got.get(k)!r}, нужно {v!r}" for k, v in codex_server(name).items() if got.get(k) != v]
+
+
+def _codex_check() -> list[str]:
+    return [e for name, path in _codex_configs() for e in _codex_check_one(name, path)]
+
+
+def _codex_render(text: str, name: str) -> str:
+    """Меняется только таблица mcp_servers.agent_hub: остальное в файле ведёт само приложение Codex."""
+    from agents import codex
+    keep, ours = [], False
+    for line in text.splitlines(keepends=True):
+        if line.lstrip().startswith("["):
+            ours = bool(re.match(r"\s*\[mcp_servers\.agent_hub(\.[^\]]+)?\]", line))
+        if not ours:
+            keep.append(line)
+    body = "".join(f"{k} = {codex.toml_value(v)}\n" for k, v in codex_server(name).items())
+    head = "".join(keep).rstrip()
+    return (head + "\n\n" if head else "") + "[mcp_servers.agent_hub]\n" + body
+
+
+def _codex_fix(ctx: Ctx) -> list[str]:
+    out = []
+    for name, path in _codex_configs():
+        if not _codex_check_one(name, path):
+            continue
+        old = path.read_text(encoding="utf-8") if path.is_file() else ""
+        before = _toml(old)  # сломанный файл не трогаем: здесь будет ошибка
+        codex_server()
+        new = _codex_render(old, name)
+        after = _toml(new)
+        for d in (before, after):
+            (d.get("mcp_servers") or {}).pop("agent_hub", None)
+        if (before.pop("mcp_servers", None) or {}) != (after.pop("mcp_servers", None) or {}) or before != after:
+            raise RuntimeError(f"{path}: правка задела бы чужие настройки, файл не изменён")
+        ctx.write_text(path, new)
+        out.append(f"{path}: mcp_servers.agent_hub")
+    return out
+
+
+# ---------------------------------------------------------------- права второго пользователя Windows
+
+def _icacls(path: Path) -> str:
+    return subprocess.run(["icacls", str(path)], capture_output=True, timeout=20,
+                          creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout.decode("ascii", "replace")
+
+
+def _jio_access_check() -> list[str]:
+    """Без этих прав MCP моста у Jio не запускается: «Access is denied», и он никому не может написать."""
+    if cfg.JIO_HOME == cfg.OWNER_HOME or not cfg.JIO_HOME.is_dir():
+        return []
+    user = cfg.JIO_HOME.name
+    rx = re.compile(rf"\\{re.escape(user)}:((?:\([^)]*\))+)", re.I)
+    out = []
+    for path in (cfg.PYTHON_EXE, cfg.PLAYWRIGHT_MCP_JS):
+        if not Path(path).is_file():
+            continue
+        rights = [m[1] for m in rx.finditer(_icacls(Path(path)))]
+        if not any(re.search(r"\((F|M|RX)\)", r) and "DENY" not in r and "(IO)" not in r for r in rights):
+            out.append(f"{user} не может запустить {path}: выдайте ему право на папку этой программы (icacls, (OI)(CI)M)")
+    return out
+
+
 # ---------------------------------------------------------------- GEMINI.md
 
 def _gemini_render(text: str) -> str:
@@ -352,14 +449,22 @@ def agent_table_docs() -> list[Path]:
     # С личными правилами (rules.local.json) файлы из git не правим: иначе обновление репозитория упрётся в конфликт.
     shared = [] if cfg.RULES_PATH.name == "rules.local.json" else [cfg.BRIDGE_ROOT / "README.md", cfg.HUB_DIR / "RULES.md"]
     return [*shared, cfg.OWNER_GEMINI_MD, cfg.AGENTS_MD,
-            cfg.HUB_DIR / "work" / "deepseek" / "AGENTS.md", cfg.HUB_DIR / "work" / "hermes" / "AGENTS.md"]
+            cfg.HUB_DIR / "work" / "deepseek" / "AGENTS.md", cfg.HUB_DIR / "work" / "hermes" / "AGENTS.md",
+            cfg.HUB_DIR / "work" / "codex" / "AGENTS.md",
+            cfg.HUB_DIR / "work" / "codex_jio" / "AGENTS.md"]
+
+
+def _guide(hub) -> str:
+    table = hub.agent_guide()
+    return (f"\n**Кому какую задачу и на какой модели**\n\n{table}\n\n{hub.SAVE_LIMITS}\n"
+            f"\n{hub.codex_model_help()} Лимиты: `jio_quota` или `hub_cli.py quota`.\n" if table else "")
 
 
 def agent_table_block() -> str:
     sys.path.insert(0, str(cfg.HUB_DIR))
     import hub
     return (f"{TABLE_BEGIN}\n<!-- Таблицу строит bridge_setup.py из agent_hub/rules.json (allow) и agent_hub/agents/; "
-            f"правьте их, не этот текст. -->\n{hub.who_writes_whom_table()}\n{TABLE_END}")
+            f"правьте их, не этот текст. -->\n{hub.who_writes_whom_table()}\n{_guide(hub)}{TABLE_END}")
 
 
 def _table_render(text: str) -> Optional[str]:
@@ -592,7 +697,7 @@ SCRIPT_RX = re.compile(r"([A-Za-z]:[\\/][^\"'\n]*?)[\\/]+(?:agent_hub|claude_bri
 def foreign_copies() -> list[str]:
     """Подключения, которые ведут в другую, живую папку мостов. Переехавшая папка (файла больше нет) — не чужая."""
     found = []
-    for path in (cfg.CLAUDE_JSON, cfg.ANTIGRAVITY_MCP_CONFIG, cfg.HERMES_CONFIG, cfg.STARTUP_VBS):
+    for path in (cfg.CLAUDE_JSON, cfg.ANTIGRAVITY_MCP_CONFIG, cfg.HERMES_CONFIG, cfg.CODEX_CONFIG, cfg.STARTUP_VBS):
         if not path.is_file():
             continue
         raw = path.read_bytes()
@@ -625,6 +730,8 @@ def _all_points() -> list[Point]:
               lambda: _json_check(cfg.ANTIGRAVITY_MCP_CONFIG, antigravity_servers()),
               lambda c: _json_fix(cfg.ANTIGRAVITY_MCP_CONFIG, antigravity_servers(), c)),
         Point("hermes_mcp", "MCP в Hermes", _hermes_check, _hermes_fix),
+        Point("codex_mcp", "MCP в Codex", _codex_check, _codex_fix),
+        Point("jio_access", "Доступ Jio к программам моста", lambda: _jio_access_check(), None),
         Point("agent_tables", "Таблицы «Кто кому пишет»", _tables_check, _tables_fix),
         Point("gemini_md", "Раздел ролей в GEMINI.md", _gemini_check, _gemini_fix),
         Point("python_path", "Python для службы",

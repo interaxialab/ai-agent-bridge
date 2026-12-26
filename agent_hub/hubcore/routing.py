@@ -63,6 +63,17 @@ def agents_help() -> str:
     return "\n".join(lines)
 
 
+def agent_guide(rules: Optional[dict] = None, compact: bool = False) -> str:
+    """Кому какую задачу отдавать (rules.json → agent_guide): таблица для документов или строки для описания ask_agent."""
+    rules = rules or load_rules()
+    rows = rules.get("agent_guide") or []
+    if not rows:
+        return ""
+    if compact:
+        return "Кому что отдавать: " + "; ".join(f"{t} → {who}" + (f" ({how})" if how != "—" else "") for t, who, how in rows) + "."
+    return "\n".join(["| Задача | Кому | Модель и уровень |", "|---|---|---|", *(f"| {t} | {who} | {how} |" for t, who, how in rows)])
+
+
 def who_writes_whom_table(rules: Optional[dict] = None) -> str:
     """Таблица «Отправитель | Может писать» по rules.json → allow (для документов агентов)."""
     rules = rules or load_rules()

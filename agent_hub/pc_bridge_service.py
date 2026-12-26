@@ -77,6 +77,8 @@ def send_telegram_result(target: str, prompt: str, ans: str = "", error: str = N
         "argon": "Gemini 4 Argon",
         "neon": "Gemini 4 Neon",
         "flow": "Google Flow",
+        "codex": "GPT Codex",
+        "codex_jio": "GPT Codex (Jio)",
         "deepseek": "DeepSeek Harness",
         "hermes": "Hermes Agent",
     }
@@ -429,7 +431,7 @@ class BridgeRequestHandler(http.server.BaseHTTPRequestHandler):
                     ask_kw["new_chat"] = False
                 else:
                     ask_kw["new_chat"] = True
-            elif target in ("claude", "deepseek", "hermes"):
+            elif target in ("claude", "codex", "codex_jio", "deepseek", "hermes"):
                 if chat_id and chat_id not in ("new", "last"):
                     ask_kw["session"] = chat_id
                 if project_path:

@@ -395,7 +395,7 @@ class _ModelPolicyError(RuntimeError):
 def observed_names(model: str) -> Tuple[str, ...]:
     """Как модель может подписать ответ: gemini-helium-xhigh или gemini-helium-tiered-xhigh."""
     base, _, level = model.rpartition("-")
-    return (model, f"{base}-tiered-{level}")
+    return (model, f"{base}-tiered-{level}", *jio_models.signed_by(model))
 
 
 def jio_model_order(model: Optional[str] = None) -> Tuple[str, ...]:
@@ -562,6 +562,34 @@ def _partial(text: str) -> str:
     return f"\n\nПоследнее сообщение:\n{text.strip()[:3000]}" if text else ""
 
 
+def _hub_mcp_state(env: Dict[str, str]) -> Optional[str]:
+    """Состояние MCP-сервера agent_hub у Jio: PENDING, READY, ERROR; '' — ещё не в списке; None — узнать нельзя."""
+    req = urllib.request.Request(
+        f"http://{env.get('ANTIGRAVITY_LS_ADDRESS')}/{jio_models.SERVICE}/GetMcpServerStates", data=b"{}",
+        headers={"Content-Type": "application/json", "x-codeium-csrf-token": env.get("ANTIGRAVITY_CSRF_TOKEN") or ""})
+    try:
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            states = json.loads(resp.read().decode("utf-8", "replace")).get("states") or []
+    except Exception:  # noqa: BLE001  старая версия Antigravity или нет связи
+        return None
+    for s in states:
+        if ((s.get("spec") or {}).get("serverName") or s.get("serverName")) == "agent_hub":
+            return str(s.get("status") or "").replace("MCP_SERVER_STATUS_", "")
+    return ""
+
+
+def wait_hub_tools(env: Dict[str, str], limit_s: float = 20) -> bool:
+    """Сразу после запуска окна Jio инструментов моста ещё нет, и субагент не смог бы никому написать. Ждём их."""
+    end = time.time() + limit_s
+    while True:
+        state = _hub_mcp_state(env)
+        if state not in ("", "PENDING"):
+            return state == "READY"
+        if time.time() >= end:
+            return False
+        time.sleep(0.7)
+
+
 def run_subagent_ex(prompt: str, model: str = JIO_MODEL, timeout: int = 600,
                     idle_timeout: Optional[int] = None, project_id: Optional[str] = None) -> Tuple[str, str]:
     """
@@ -585,6 +613,7 @@ def run_subagent_ex(prompt: str, model: str = JIO_MODEL, timeout: int = 600,
     if quota:  # сводка точнее каталога: видны оба окна лимита и время сброса
         jio_models.check_budget(model if model in JIO_CHOICES else None, quota)
     order = jio_launch_order(env, model)
+    wait_hub_tools(env)
     conv_id, selected_model = _start_conversation(env, prompt, order, app_dir)
     allowed_observed = observed_names(selected_model)
 

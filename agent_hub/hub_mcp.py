@@ -1,5 +1,5 @@
 """
-MCP-сервер моста agent_hub для агентов (Antigravity, DeepSeek, Hermes).
+MCP-сервер моста agent_hub для агентов (Antigravity, Codex, DeepSeek, Hermes).
 
 Отправитель задаётся переменной HUB_SENDER в настройках MCP у каждого агента
 (или наследуется, если агента запустил сам мост). Инструмента «написать Claude Code» нет.
@@ -121,15 +121,17 @@ _ASK_AGENT_DOC = (
     "to — адресат:\n" + hub.agents_help() + "\n"
     "prompt: самодостаточная задача: что сделать, где файлы, в каком виде вернуть результат.\n"
     "cwd: папка, в которой агент будет работать (по умолчанию его папка в agent_hub/work).\n"
+    "session: продолжить сессию codex, deepseek или hermes (номер сессии codex — в конце его ответа).\n"
     "save_as: имя файла для результата Аргона или видео Flow.\n"
     "role: только для antigravity — роль Jio: reviewer (ревью PR, вердикт), security (аудит безопасности по исходникам), architect (план и промты исполнителям), methodist (проверка физики и математики), researcher (ресерч с источниками), qa (тест интерфейса), video_review (ревью роликов), orchestrator (раздать подзадачам агентам и собрать итог).\n"
-    + hub.jio_model_help() + "\n"
+    + hub.jio_model_help() + "\n" + hub.codex_model_help() + "\n"
+    + hub.agent_guide(compact=True) + " " + hub.SAVE_LIMITS + "\n"
     "Если задача занимает дольше 2 минут, инструмент вернёт task_id — вызывай wait_agent_task(task_id), пока агент не закончит."
 )
 
 
 @mcp.tool(description=_ASK_AGENT_DOC)
-async def ask_agent(to: Target, prompt: str, cwd: Optional[str] = None, save_as: Optional[str] = None,
+async def ask_agent(to: Target, prompt: str, cwd: Optional[str] = None, save_as: Optional[str] = None, session: Optional[str] = None,
                     aspect_ratio: Literal["9:16", "16:9", "1:1"] = "9:16", timeout: int = 900,
                     role: Optional[str] = None, model: Optional[str] = None,
                     effort: Optional[Literal["low", "medium", "high", "xhigh"]] = None,
@@ -137,8 +139,9 @@ async def ask_agent(to: Target, prompt: str, cwd: Optional[str] = None, save_as:
     """Описание инструмента — _ASK_AGENT_DOC (из реестра агентов)."""
     if not SENDER:
         return "Мост не настроен: не задан HUB_SENDER."
-    if (model or effort) and hub._canon(to) != "antigravity":
-        return "Отказ моста: параметры model, effort и model_reason есть только у antigravity (Antigravity Jio)."
+    refusal = hub.param_refusal(to, model, effort)
+    if refusal:
+        return f"Отказ моста: {refusal}"
     _prune_finished_tasks()
     task_id = uuid.uuid4().hex[:8]
     coro = hub.ask(
@@ -146,6 +149,7 @@ async def ask_agent(to: Target, prompt: str, cwd: Optional[str] = None, save_as:
         prompt,
         sender=SENDER,
         cwd=cwd,
+        session=session,
         save_as=save_as,
         aspect_ratio=aspect_ratio,
         timeout=timeout,
@@ -166,7 +170,7 @@ async def ask_agent(to: Target, prompt: str, cwd: Optional[str] = None, save_as:
 
 @mcp.tool()
 async def jio_quota() -> str:
-    """Лимиты Antigravity Jio (5 часов и неделя), когда они сбросятся и какие модели можно выбрать. Лимиты не тратит."""
+    """Лимиты Antigravity Jio и обоих Codex (5 часов и неделя), когда они сбросятся и какие модели можно выбрать. Лимиты не тратит."""
     return await asyncio.to_thread(hub.jio_quota)
 
 

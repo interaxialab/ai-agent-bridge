@@ -2906,7 +2906,8 @@ def check_agent_docs_match_rules() -> tuple[list[str], list[str]]:
             continue
         checked += 1
         start = text.find("Кто кому пишет")
-        rows = [l for l in text[start:].splitlines() if l.startswith("|")] if start >= 0 else []
+        block = text[start:].split("**Кому какую задачу")[0]  # дальше — таблица моделей, там не только имена агентов
+        rows = [l for l in block.splitlines() if l.startswith("|")] if start >= 0 else []
         if not rows:
             errors.append(f"{doc}: не найдена таблица «Кто кому пишет»")
             continue
@@ -3163,7 +3164,7 @@ def check_free_tier_accounts() -> list[str]:
     return errors
 
 
-_SETUP_SANDBOX_FILES = ("CLAUDE_JSON", "ANTIGRAVITY_MCP_CONFIG", "HERMES_CONFIG", "STARTUP_VBS", "DESKTOP_HUB_BAT", "DESKTOP_SHOW_BAT",
+_SETUP_SANDBOX_FILES = ("CLAUDE_JSON", "ANTIGRAVITY_MCP_CONFIG", "HERMES_CONFIG", "CODEX_CONFIG", "CODEX_JIO_HOME", "STARTUP_VBS", "DESKTOP_HUB_BAT", "DESKTOP_SHOW_BAT",
                         "OWNER_GEMINI_MD", "JIO_GEMINI_MD", "AGENTS_MD", "PYTHON_PATH_FILE")
 
 
@@ -3185,6 +3186,10 @@ def _setup_sandbox_child() -> None:
     c.HERMES_CONFIG.write_text("model: x\nmcp_servers:\n  other:\n    command: a\n  agent_hub:\n    args:\n"
                                f"    - {old}\n    command: python\n    enabled: false\nmemory:\n  keep: 1\n",
                                encoding="utf-8")
+    c.CODEX_CONFIG.parent.mkdir(parents=True, exist_ok=True)
+    c.CODEX_CONFIG.write_text('model = "m"\n\n[mcp_servers.agent_hub]\ncommand = "old"\n\n[mcp_servers.agent_hub.env]\nA = "1"\n\n'
+                              "[mcp_servers.agent_hub_2]\ncommand = 'x'\n\n[desktop]\nkeep = true\n", encoding="utf-8")
+    c.CODEX_JIO_HOME.mkdir(parents=True)
     c.OWNER_GEMINI_MD.parent.mkdir(parents=True, exist_ok=True)
     c.OWNER_GEMINI_MD.write_text("# Правила\n\n## Кто кому пишет\nтекст\n\n" + bs.LEGACY_HEADING
                                    + "\nстарый раздел\n\n## Хвост\nостаётся\n", encoding="utf-8")
@@ -3195,8 +3200,19 @@ def _setup_sandbox_child() -> None:
     c.STARTUP_VBS.parent.mkdir(parents=True, exist_ok=True)
     c.STARTUP_VBS.write_text("old", encoding="utf-8")
 
+    from unittest.mock import patch
+    c_jio, c_py = c.JIO_HOME, c.PYTHON_EXE
+    c.JIO_HOME, c.PYTHON_EXE = Path(os.environ["SETUP_SANDBOX"], "Jio"), Path(sys.executable)
+    c.JIO_HOME.mkdir()
+    for acl, bad in ((r"x PC\Owner:(I)(F)", True), (r"x PC\Jio:(I)(M)", False), (r"x PC\Jio:(I)(OI)(CI)(RX)", False),
+                     (r"x PC\Jio:(DENY)(RX)", True), (r"x PC\Jio2:(F)", True)):
+        with patch.object(bs, "_icacls", lambda _p: acl):
+            assert bool(bs._jio_access_check()) == bad, f"права Jio: {acl}"
+    c.JIO_HOME, c.PYTHON_EXE = c_jio, c_py
+    bs._jio_access_check = lambda: []  # дальше проверяются файлы песочницы, а не права на этом ПК
+
     before = {f.point for f in bs.doctor(verbose=False)}
-    want = {"claude_mcp", "antigravity_mcp", "hermes_mcp", "gemini_md", "agent_tables", "python_path", "startup_vbs", "desktop_bat",
+    want = {"claude_mcp", "antigravity_mcp", "hermes_mcp", "codex_mcp", "gemini_md", "agent_tables", "python_path", "startup_vbs", "desktop_bat",
             "stale_paths"}
     assert want <= before, f"доктор не заметил: {sorted(want - before)}"
     dry = bs.install(dry_run=True, verbose=False)
@@ -3215,10 +3231,15 @@ def _setup_sandbox_child() -> None:
     import yaml
     hy = yaml.safe_load(c.HERMES_CONFIG.read_text(encoding="utf-8"))
     assert hy["model"] == "x" and hy["memory"] == {"keep": 1} and hy["mcp_servers"]["other"] == {"command": "a"}
+    cx = bs._toml(c.CODEX_CONFIG.read_text(encoding="utf-8"))
+    assert cx["model"] == "m" and cx["desktop"] == {"keep": True} and cx["mcp_servers"]["agent_hub_2"] == {"command": "x"}, cx
+    assert cx["mcp_servers"]["agent_hub"]["env"]["HUB_SENDER"] == "codex", cx
+    second = bs._toml((c.CODEX_JIO_HOME / "config.toml").read_text(encoding="utf-8"))
+    assert second["mcp_servers"]["agent_hub"]["env"]["HUB_SENDER"] == "codex_jio", second
     gm = c.OWNER_GEMINI_MD.read_text(encoding="utf-8")
     assert gm.count(bs.BEGIN) == 1 and "старый раздел" not in gm and gm.endswith("## Хвост\nостаётся\n"), gm[-200:]
     assert c.JIO_GEMINI_MD.read_bytes() == c.OWNER_GEMINI_MD.read_bytes()
-    assert gm.count("agents-table:begin") == 1 and "| `argon`, `neon`, `flow` | никому" in gm, "таблица не построена"
+    assert gm.count("agents-table:begin") == 1 and "| " + ", ".join(f"`{n}`" for n in __import__("agents").discover() if n in __import__("hub").EXECUTE_ONLY) + " | никому" in gm, "таблица не построена"
     assert c.STARTUP_VBS.read_bytes().startswith(b"\xff\xfe"), "vbs должен быть UTF-16 с BOM"
     assert any(b.name.endswith("claude_json_file") for b in c.SETUP_BACKUP_DIR.rglob("*")), \
         "нет копии прежнего .claude.json"
@@ -3419,6 +3440,15 @@ def check_onboarding_and_rights() -> list[str]:
         local, _r = ob.build({"agents": ["claude", "antigravity"], "antigravity_shared": True}, found, base)
         if not local["ANTIGRAVITY_SHARED"]:
             errors.append("единственный Antigravity должен работать в общем режиме")
+        _l, r = ob.build({"agents": ["claude", "codex"], "rights": "everyone"}, found, base)
+        text = json.dumps(r["agent_guide"], ensure_ascii=False)
+        if not {"codex_jio", "vids", "music", "voice", "hermes"} <= set(r["disabled_agents"]) or "codex" in r["disabled_agents"]:
+            errors.append(f"установка с одним Codex: выключены {r['disabled_agents']}")
+        if "luna" not in text or any(n in text for n in ("codex_jio", "hermes", "antigravity", "vids", "бесплатный")):
+            errors.append(f"таблица задач не под этот ПК: {text}")
+        import codex_models
+        if "codex_jio" in codex_models.choices_help(r) or "codex_jio" not in codex_models.choices_help(base):
+            errors.append("подсказка о моделях не учитывает второй Codex")
         if ok("hermes", "claude", base):
             errors.append("без open_inbound писать Claude Code нельзя")
     for bad in ({"agents": []}, {"agents": ["kimi"]}, {"agents": trio, "max_depth": 0}, {"agents": trio, "rights": "all"},
@@ -3448,7 +3478,8 @@ def check_onboarding_and_rights() -> list[str]:
         conf = Path(tmp, "mcp.json")
         none = Path(tmp, "none")
         with patch.object(c, "ANTIGRAVITY_MCP_CONFIG", conf), patch.object(c, "CLAUDE_JSON", none), \
-             patch.object(c, "HERMES_CONFIG", none), patch.object(c, "STARTUP_VBS", none):
+             patch.object(c, "HERMES_CONFIG", none), patch.object(c, "CODEX_CONFIG", none), \
+             patch.object(c, "STARTUP_VBS", none):
             for script, want in ((other / "hub_mcp.py", 1), (other / "gone.py", 0), (HUB_DIR / "hub_mcp.py", 0)):
                 conf.write_text(json.dumps({"mcpServers": {"a": {"args": [str(script)]}}}, ensure_ascii=False), encoding="utf-8")
                 if len(bs.foreign_copies()) != want:
@@ -4456,6 +4487,440 @@ def check_hidden_desktop() -> list[str]:
     return errors
 
 
+def check_vids_bridge() -> list[str]:
+    """Мост Google Vids без браузера: ошибки плана ловятся до трат, надпись не выходит за кадр."""
+    import asyncio
+    import tempfile
+    sys.path.insert(0, str(HUB_DIR.parent / "gemini_bridge"))
+    import vids_bridge as vb
+    from PIL import Image
+
+    errors: list[str] = []
+    gen = {"gen": {"prompt": "a ball", "seconds": 3}}
+    with tempfile.TemporaryDirectory() as tmp:
+        pic = Path(tmp) / "p.png"
+        Image.new("RGB", (90, 160)).save(pic)
+        good = {"scenes": [{"media": str(pic), "seconds": 2}, gen]}
+        cases = {
+            "нет сцен": {}, "неизвестный формат": {**good, "aspect": "4:3"},
+            "нет файла": {"scenes": [{"media": str(pic) + "x"}]},
+            "и media, и gen": {"scenes": [{"media": str(pic), **gen}]},
+            "пустое описание": {"scenes": [{"gen": {"prompt": " "}}]},
+            "клип длиннее 15 с": {"scenes": [{"gen": {"prompt": "a", "seconds": 16}}]},
+            "больше трёх ИИ-клипов": {"scenes": [gen] * 4},
+            "сцена 0,5 с": {"scenes": [{"media": str(pic), "seconds": 0.5}]},
+        }
+        if e := vb.check_plan(good):
+            errors.append(f"vids: верный план отклонён: {e}")
+        errors += [f"vids: план пропущен: {name}" for name, plan in cases.items() if not vb.check_plan(plan)]
+        opened = []
+
+        async def no_browser(action):
+            opened.append(1)
+        real, vb.session = vb.session, no_browser
+        try:
+            for job in (vb.make({}, pic), vb.export_project("https://example.com/videos/d/abc", pic)):
+                if not asyncio.run(vb.tool(job)).startswith("Ошибка Vids"):
+                    errors.append("vids: неверный вход должен давать ошибку")
+        finally:
+            vb.session = real
+        if opened:
+            errors.append("vids: браузер открыт при неверном входе")
+        for text in ("Импульс", "Импульс не исчезает, а передаётся дальше", "Сверхпроводимостьбезпробеловвообще"):
+            box = Image.open(vb.title_png(text, (1080, 1920), 0.2, Path(tmp) / "t.png")).getbbox()
+            if not box or box[0] < 1 or box[2] > 920:
+                errors.append(f"vids: надпись вне безопасной зоны: {text!r} {box}")
+    if not errors:
+        print("[PASS] Google Vids: ошибки плана ловятся до браузера, надпись в безопасной зоне")
+    return errors
+
+
+def check_media_agents() -> list[str]:
+    """Исполнители vids, music, voice: видны всем агентам, неверная задача не доходит до трат, из-под Jio — через службу."""
+    import asyncio
+    from unittest.mock import patch
+    import hub
+    from agents import Call, _media, music, vids, voice
+
+    errors: list[str] = []
+    names = ("vids", "music", "voice")
+    rules = json.loads((HUB_DIR / "rules.json").read_text(encoding="utf-8"))
+    for sender in ("antigravity_main", "antigravity", "deepseek", "hermes"):
+        if miss := [n for n in names if n not in rules["allow"][sender]]:
+            errors.append(f"rules.json: {sender} не может писать {miss}")
+    errors += [f"ask_agent не знает {n}" for n in names if n not in hub.inbound_targets() or n not in hub.agents_help()]
+
+    def call(agent, prompt, sender="hermes", save_as=None):
+        c = Call(prompt=prompt, sender=sender, msg_id="t", depth=1, timeout=30, save_as=save_as)
+        return asyncio.run(agent.AGENT.call(c))
+
+    def refused(agent, prompt, **kw):
+        try:
+            call(agent, prompt, **kw)
+        except hub.HubError:
+            return True
+        return False
+
+    with tempfile.TemporaryDirectory() as tmp, patch.object(_media, "OUT", Path(tmp)), \
+         patch.object(music, "_tool", lambda: Path(tmp, "flow_music.py")):  # сам инструмент лежит в другой папке
+        runs = []
+
+        def fake_script(args, timeout, cwd=None, **env):
+            runs.append([str(a) for a in args])
+            made = Path(tmp) / "made.wav"
+            made.write_bytes(b"x")
+            return f"готово: {made}\n"
+        clip = Path(tmp) / "s.env"
+        clip.write_text("KEY=1", encoding="utf-8")
+        with patch.object(_media, "own_pc_user", lambda: True), patch.object(_media, "script", fake_script):
+            bad = [(vids, "сделай ролик"), (vids, '{"scenes": [{}]}'), (vids, "{сломан"), (voice, "а" * 3001), (voice, '{"text": ""}'),
+                   (vids, json.dumps({"scenes": [{"media": str(clip)}]})),
+                   (vids, json.dumps({"gen_max": 9, "scenes": [{"gen": {"prompt": "a", "seconds": 3}}] * 4}))]
+            errors += [f"{a.AGENT.name}: принята неверная задача {p[:50]}" for a, p in bad if not refused(a, p)]
+            if runs:
+                errors.append("неверная задача дошла до запуска")
+            if not call(voice, "Привет", save_as="v.mp3").endswith("v.mp3") or "cat" not in runs[-1]:
+                errors.append(f"voice: не тот запуск {runs[-1:]}")
+            answer = call(music, '{"prompt": "--calm", "duration": 12, "style": "none"}', save_as="m.wav")
+            if not (Path(tmp) / "m.wav").exists() or "12" not in runs[-1] or runs[-1][-2:] != ["--", "--calm"]:
+                errors.append(f"music: {answer} {runs[-1]}")
+            if _media.target("m.wav", ".wav", "x").name != "m_v02.wav":
+                errors.append("готовый файл был бы перезаписан")
+        sent = []
+
+        def fake_service(path, body=None):
+            sent.append((path, body))
+            return {"ok": True, "task_id": "task_1"} if body else {"ok": True, "status": "done", "answer": "готово"}
+        with patch.object(_media, "own_pc_user", lambda: False), patch.object(_media, "_service", fake_service):
+            if call(voice, "Привет", sender="antigravity") != "готово" or sent[0][1]["chain"][-1:] != ["antigravity"]:
+                errors.append(f"из-под Jio задача не ушла в службу: {sent}")
+    if not errors:
+        print("[PASS] медиаисполнители vids, music, voice: права, отказ до трат, имена файлов, путь через службу")
+    return errors
+
+
+def check_codex_agent() -> list[str]:
+    """Codex: кто кому пишет, запуск в песочнице без личных настроек, цепочка доходит до MCP, ошибки и сессия разбираются."""
+    from unittest.mock import patch
+    import bridge_config as c
+    import hub
+    from agents import Call, _media, codex, codex_jio
+
+    errors: list[str] = []
+    rules = json.loads((HUB_DIR / "rules.json").read_text(encoding="utf-8"))["allow"]
+    errors += [f"rules.json: {s} не может писать codex" for s in ("antigravity_main", "antigravity", "deepseek", "hermes") if "codex" not in rules[s]]
+    errors += [f"rules.json: codex не может писать {t}" for t in ("antigravity", "deepseek", "hermes", "argon", "voice") if t not in rules["codex"]]
+    if hub._canon("gpt") != "codex" or "codex" not in hub.inbound_targets() or "HUB_CHAIN" not in codex.hub_server()["env_vars"]:
+        errors.append("codex: нет псевдонима, адреса или переменных цепочки у MCP")
+    seen = {}
+
+    def run(answer, code=0, stdout='{"type":"thread.started","thread_id":"01a2b056-9a6d-7d60-92df-57d1145c3e4e"}\nмусор\n'):
+        def fake(cmd, *, env, cwd, timeout, stdin_text=None):
+            seen.update(cmd=cmd, env=env, stdin=stdin_text)
+            if answer:
+                Path(cmd[cmd.index("-o") + 1]).write_text(answer, encoding="utf-8")
+            return subprocess.CompletedProcess(cmd, code, stdout, "")
+        return fake
+
+    def ask(session=None, agent=codex, homes=2, **kw):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(codex._procs, "_run", run(**kw)), \
+             patch.object(_media, "own_pc_user", lambda: True), patch.object(c, "CODEX_EXE", Path(sys.executable)), \
+             patch.object(c, "CODEX_HOME", Path(tmp, "a")), patch.object(c, "CODEX_JIO_HOME", Path(tmp, "b")):
+            for home in ("a", "b")[:homes]:
+                Path(tmp, home).mkdir()
+                Path(tmp, home, "auth.json").write_text("{}", encoding="utf-8")
+            try:
+                return agent.AGENT.call(Call(prompt="Привет", sender="hermes", msg_id="t", depth=2, timeout=30, cwd=tmp,
+                                             effort="low", session=session), None)
+            except hub.HubError as e:
+                return f"ОТКАЗ {e}"
+    got = ask(answer="Готово")
+    cmd = " ".join(seen["cmd"])
+    if not got.startswith("Готово") or "01a2b056" not in got or seen["stdin"] != "Привет":
+        errors.append(f"codex: ответ {got!r}")
+    for part in ("--ignore-user-config", 'sandbox_mode="workspace-write"', 'approval_policy="never"', "--effort low"):
+        if part not in cmd:
+            errors.append(f"codex: в запуске нет {part}")
+    if "danger" in cmd or seen["env"].get("HUB_DEPTH") != "2" or not seen["env"].get("HUB_CHAIN", "").endswith("codex"):
+        errors.append("codex: опасный режим или потеряна цепочка")
+    ask(answer="Да", session="01a2b056-9a6d-7d60-92df-57d1145c3e4e")
+    if seen["cmd"][1:3] != ["exec", "resume"] or seen["cmd"][-2:] != ["01a2b056-9a6d-7d60-92df-57d1145c3e4e", "-"]:
+        errors.append(f"codex: продолжение сессии {seen['cmd']}")
+    if not ask(answer="Да", session="--yolo").startswith("ОТКАЗ"):
+        errors.append("codex: вместо номера сессии принят ключ командной строки")
+    if not ask(answer="Да", agent=codex_jio).startswith("Да") or Path(seen["env"]["CODEX_HOME"]).name != "b" \
+            or 'HUB_SENDER = "codex_jio"' not in " ".join(seen["cmd"]) or not seen["env"]["HUB_CHAIN"].endswith("codex_jio"):
+        errors.append("codex_jio: чужая папка входа или имя отправителя")
+    if "нет входа" not in ask(answer="Да", agent=codex_jio, homes=1) or not ask(answer="Да", homes=1).startswith("Да"):
+        errors.append("codex_jio без входа должен отказать сам и не мешать первому")
+    import contextlib
+    import io
+    import hub_cli
+    for to, want in (("codex", 0), ("codex_jio", 0), ("hermes", 2), ("deepseek", 2)):
+        with patch.object(hub, "ask_sync", lambda *a, **k: "ок"), patch.object(sys, "argv",
+                ["hub_cli.py", "send", "--from", "hermes", "--to", to, "--effort", "low", "--prompt", "x"]), \
+             contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            if (hub_cli.main() or 0) != want:
+                errors.append(f"hub_cli: --effort для {to}")
+    sent = {}
+
+    def service(path, body=None):
+        sent.update(body or {})
+        return {"ok": True, "task_id": "t1", "status": "done", "answer": "ок"}
+    with patch.object(_media, "own_pc_user", lambda: False), patch.object(_media, "_service", service):
+        codex.AGENT.call(Call(prompt="x", sender="antigravity", msg_id="t", depth=2, timeout=30, cwd="C:/p", effort="low", session="s1"), None)
+    if (sent.get("agent"), sent.get("cwd"), sent.get("effort"), sent.get("session")) != ("codex", "C:/p", "low", "s1"):
+        errors.append(f"codex из-под Jio: в службу дошло не всё: {sent}")
+    limit = ask(answer="", code=1, stdout='{"type":"turn.failed","error":{"message":"You have hit your usage limit"}}')
+    if "usage limit" not in limit:
+        errors.append(f"codex: причина отказа потеряна: {limit}")
+    if not errors:
+        print("[PASS] codex и codex_jio: права, песочница без личных настроек, цепочка, сессии, раздельные входы, причина отказа")
+    return errors
+
+
+def check_codex_priority_and_models() -> list[str]:
+    """Сначала codex_jio, при пустом лимите — codex; без model — Sol, Astra и xhigh — только с причиной; лимиты из журнала сессии."""
+    from unittest.mock import patch
+    import bridge_config as c
+    import codex_models as cm
+    import hub
+    from agents import _media, codex
+
+    errors: list[str] = []
+
+    def expect(name, got, want):
+        if got != want:
+            errors.append(f"{name}: {got!r}, нужно {want!r}")
+    rules = json.loads((HUB_DIR / "rules.json").read_text(encoding="utf-8"))
+    reason = "владелец попросил взять самую сильную модель"
+    for args, want in (((None, None, None), ("gpt-6.2-sol", "medium")), (("luna", None, "low"), ("gpt-6-luna", "low")),
+                       (("gpt-6.3-astra", reason, None), ("gpt-6.3-astra", "medium")), (("astra", None, None), None),
+                       ((None, None, "xhigh"), None), ((None, reason, "xhigh"), ("gpt-6.2-sol", "xhigh")),
+                       (("gpt-6-astra", reason, None), None), (("luna", None, "xhigh"), None)):
+        try:
+            got = cm.check_choice(*args, rules=rules)
+        except cm.ModelChoiceError:
+            got = None
+        expect(f"выбор модели {args}", got, want)
+    expect("человек без причины", cm.check_choice("astra", None, None, need_reason=False, rules=rules), ("gpt-6.3-astra", "medium"))
+
+    with tempfile.TemporaryDirectory() as tmp:
+        homes = {"codex": Path(tmp, "main"), "codex_jio": Path(tmp, "jio")}
+        ids = {"codex": "01a2b05e-5648-7ed3-91f0-7615c8b0dae2", "codex_jio": "01a2c05e-5648-7ed3-91f0-7615c8b0dae3"}
+
+        def state(agent, used, week=0, reset=7200, auth=True):
+            d = homes[agent] / "sessions" / "2026" / "12" / "26"
+            d.mkdir(parents=True, exist_ok=True)
+            now = int(time.time())
+            limits = {"primary": {"used_percent": used, "window_minutes": 300, "resets_at": now + reset},
+                      "secondary": {"used_percent": week, "window_minutes": 10080, "resets_at": now + 90000}}
+            (d / f"rollout-2026-12-26T13-21-42-{ids[agent]}.jsonl").write_text(
+                json.dumps({"payload": {"type": "token_count", "rate_limits": limits}}, separators=(",", ":")) + "\n{}\n", encoding="utf-8")
+            a = homes[agent] / "auth.json"
+            a.write_text("{}", encoding="utf-8") if auth else a.unlink(missing_ok=True)
+        calls, fail = [], {}
+
+        def fake_run(cmd, *, env, cwd, timeout, stdin_text=None):
+            who = Path(env["CODEX_HOME"]).name
+            calls.append((who, cmd[cmd.index("-m") + 1], cmd[cmd.index("--effort") + 1]))
+            if fail.get(who):
+                return subprocess.CompletedProcess(cmd, 1, json.dumps({"type": "error", "message": fail[who]}), "")
+            Path(cmd[cmd.index("-o") + 1]).write_text("ок", encoding="utf-8")
+            return subprocess.CompletedProcess(cmd, 0, "", "")
+
+        def ask(to, sender="hermes", **kw):
+            calls.clear()
+            try:
+                return hub.ask_sync(to, "x", sender=sender, cwd=tmp, timeout=30, **kw)
+            except hub.HubError as e:
+                return f"ОТКАЗ {e}"
+        sand = {k: str(Path(tmp, k)) for k in ("LOG_DIR", "MSG_DIR", "ACTIVE_DIR", "LOCK_DIR", "WORK_DIR")}
+        for d in sand.values():
+            os.makedirs(d)
+        from hubcore import paths
+        with patch.multiple(paths, COOLDOWN_PATH=str(Path(tmp, "cooldown.json")), **sand), patch.object(c, "CODEX_HOME", homes["codex"]), \
+             patch.object(c, "CODEX_JIO_HOME", homes["codex_jio"]), patch.object(c, "CODEX_EXE", Path(sys.executable)), \
+             patch.object(_media, "own_pc_user", lambda: True), patch.object(codex._procs, "_run", fake_run), \
+             patch.dict(os.environ, {"HUB_DEPTH": "", "HUB_CHAIN": "", "HUB_TASK": "", "HUB_PARENT": "", "HUB_NO_DELEGATE": ""}):
+            state("codex", 10), state("codex_jio", 20)
+            ask("codex")
+            expect("codex → сначала codex_jio, Sol medium", calls, [("jio", "gpt-6.2-sol", "medium")])
+            ask("codex", sender="owner")
+            expect("владелец выбирает аккаунт сам", [x[0] for x in calls], ["main"])
+            ask("codex_main", sender="claude")
+            expect("Claude: codex_main", [x[0] for x in calls], ["main"])
+            ask("codex_main")
+            expect("агенту codex_main не помогает обойти очередь", [x[0] for x in calls], ["jio"])
+            ask("codex", sender="codex_jio")
+            expect("codex_jio → codex", [x[0] for x in calls], ["main"])
+            ask("codex_jio", session=ids["codex"])
+            expect("сессия продолжается у своего Codex", [x[0] for x in calls], ["main"])
+            expect("astra без причины", (ask("codex_jio", model="astra").startswith("ОТКАЗ"), calls), (True, []))
+            state("codex_jio", 90)
+            expect("запас лимита не для astra", (ask("codex_jio", model="astra", model_reason=reason).startswith("ОТКАЗ"), calls), (True, []))
+            ask("codex_jio", model="luna")
+            expect("luna на остатке", calls, [("jio", "gpt-6-luna", "medium")])
+            state("codex_jio", 5, week=100)
+            ask("codex_jio")
+            expect("пустой недельный лимит — сразу основной", [x[0] for x in calls], ["main"])
+            state("codex_jio", 100, reset=-5)
+            ask("codex_jio")
+            expect("окно сбросилось — снова codex_jio", [x[0] for x in calls], ["jio"])
+            state("codex_jio", 0, auth=False)
+            ask("codex_jio")
+            expect("без входа — основной", [x[0] for x in calls], ["main"])
+            state("codex_jio", 50)
+            fail["jio"] = "You've hit your usage limit."
+            got = ask("codex")
+            expect("лимит кончился во время задачи", ([x[0] for x in calls], "вместо codex_jio" in got), (["jio", "main"], True))
+            ask("codex_jio")
+            expect("пауза помнится", [x[0] for x in calls], ["main"])
+            fail.clear()
+            Path(tmp, "cooldown.json").unlink(missing_ok=True)
+
+            def plan(agent, *names):
+                (homes[agent] / "models_cache.json").write_text(
+                    json.dumps({"models": [{"slug": n, "visibility": "list"} for n in names]}), encoding="utf-8")
+            paid = ("gpt-6.3-astra", "gpt-6.2-sol", "gpt-6.1-terra", "gpt-6-luna")
+            refreshed = []
+            with patch.object(cm, "_refresh_models", refreshed.append):
+                state("codex_jio", 0), plan("codex_jio", "gpt-6-luna", "gpt-5.6-luna"), plan("codex", *paid)
+                got = ask("codex")
+                expect("без подписки задача без model — на luna", (calls, "нет на этом аккаунте" in got), ([("jio", "gpt-6-luna", "medium")], True))
+                ask("codex_jio", model="sol", effort="high")
+                expect("явная sol — в основной", calls, [("main", "gpt-6.2-sol", "high")])
+                ask("codex", model_reason=reason, effort="xhigh")
+                expect("xhigh — в основной", calls, [("main", "gpt-6.2-sol", "xhigh")])
+                ask("codex_jio", model="luna", effort="low")
+                expect("luna остаётся у codex_jio", calls, [("jio", "gpt-6-luna", "low")])
+                ask("codex_jio", sender="codex", model="sol")
+                expect("codex сам себе не пишет", calls, [("jio", "gpt-6-luna", "medium")])
+                state("codex", 100)
+                ask("codex_jio", model="sol", model_reason=reason, effort="xhigh")
+                expect("основной пуст — luna на своём верхнем уровне", calls, [("jio", "gpt-6-luna", "high")])
+                state("codex", 10)
+                expect("новые модели без известных семейств", cm.fit("codex_jio", "gpt-6.2-sol", "medium", rules, missing=("gpt-6-luna",)),
+                       ("gpt-5.6-luna", "medium"))
+                expect("свежий список не обновляется", refreshed, [])
+                os.utime(homes["codex_jio"] / "models_cache.json", (1, 1))
+                ask("codex_jio")
+                expect("старый список обновляется", bool(refreshed) and refreshed[0] == homes["codex_jio"], True)
+                plan("codex_jio", *paid)
+                ask("codex")
+                expect("после оплаты — снова Sol у codex_jio", calls, [("jio", "gpt-6.2-sol", "medium")])
+
+                roll = next((homes["codex_jio"] / "sessions").glob("*/*/*/rollout-*.jsonl"))
+                old = {"primary": {"used_percent": 100, "window_minutes": 43200, "resets_at": int(time.time()) + 900000}, "plan_type": "free"}
+                roll.write_text(json.dumps({"payload": {"rate_limits": old}}, separators=(",", ":")) + "\n", encoding="utf-8")
+                expect("бесплатный лимит после оплаты не считается", cm.not_ready("codex_jio"), None)
+                plan("codex_jio", "gpt-6-luna")
+                expect("пустой бесплатный лимит", (bool(cm.not_ready("codex_jio")), cm.retry_hint("codex_jio")), (True, " (retry in 1h0m)"))
+                state("codex_jio", 50), plan("codex_jio", *paid)
+
+                def lost(cmd, **kw):  # подписка кончилась, список ещё старый
+                    if "gpt-6-luna" in cmd:
+                        return fake_run(cmd, **kw)
+                    calls.append(("отказ", cmd[cmd.index("-m") + 1]))
+                    msg = "The 'gpt-6.2-sol' model is not supported when using Codex with a ChatGPT account."
+                    return subprocess.CompletedProcess(cmd, 1, json.dumps({"type": "error", "message": msg}), "")
+                with patch.object(codex._procs, "_run", lost), \
+                     patch.object(cm, "_refresh_models", lambda _h: plan("codex_jio", "gpt-6-luna")):
+                    ask("codex_jio")
+                expect("отказ в модели — повтор на доступной", calls, [("отказ", "gpt-6.2-sol"), ("jio", "gpt-6-luna", "medium")])
+            text = cm.report(rules)
+            if "модели: luna" not in text:
+                errors.append(f"в отчёте нет моделей аккаунта: {text}")
+            if "50%" not in text or "astra" not in text:
+                errors.append(f"отчёт о лимитах: {text}")
+    guide = hub.agent_guide(rules)
+    known = set(hub.AGENTS)
+    for _task, who, how in rules["agent_guide"]:
+        if not any(n in who for n in known):
+            errors.append(f"agent_guide: неизвестный адресат {who}")
+    if "codex" not in guide or "luna" not in guide:
+        errors.append("таблица выбора агента пуста")
+    if not errors:
+        print("[PASS] Codex: приоритет codex_jio, переход на основной, модели по сложности, Astra с причиной, лимиты")
+    return errors
+
+
+def check_jio_waits_for_hub_tools() -> list[str]:
+    """Первая задача после запуска Jio ждёт инструменты моста, но не виснет, если узнать состояние нельзя."""
+    from unittest.mock import patch
+    import antigravity_client as ac
+
+    errors: list[str] = []
+    for states, want, polls in ((["", "PENDING", "READY"], True, 3), (["READY"], True, 1), ([None], False, 1), (["ERROR"], False, 1)):
+        left = list(states)
+        with patch.object(ac, "_hub_mcp_state", lambda _e: left.pop(0)), patch.object(ac.time, "sleep", lambda _s: None):
+            got = ac.wait_hub_tools({})
+        if got != want or len(states) - len(left) != polls:
+            errors.append(f"ожидание инструментов Jio {states}: {got}, опросов {len(states) - len(left)}")
+    with patch.object(ac, "_hub_mcp_state", lambda _e: "PENDING"):
+        if ac.wait_hub_tools({}, limit_s=0):
+            errors.append("зависший сервер моста принят за готовый")
+    if not errors:
+        print("[PASS] Jio: первая задача ждёт инструменты моста")
+    return errors
+
+
+def check_jio_orchestrator() -> list[str]:
+    """Режим оркестрации Jio: выбирается с причиной и без уровня; шаги исполнителя приняты, у других моделей — подмена."""
+    import antigravity_client as ac
+    import jio_models as jm
+
+    errors: list[str] = []
+    rules = json.loads((HUB_DIR / "rules.json").read_text(encoding="utf-8"))
+    reason = "Большой рефакторинг: план и много однотипных правок"
+    if jm.check_choice("orchestrator", reason, None, rules=rules) != "gemini-pro-orchestrator":
+        errors.append("orchestrator не выбирается")
+    for args in (("orchestrator", None, None), ("orchestrator", reason, "high")):
+        try:
+            jm.check_choice(*args, rules=rules)
+            errors.append(f"должен быть отказ: {args}")
+        except jm.ModelChoiceError:
+            pass
+    step = {"source": "MODEL", "type": "PLANNER_RESPONSE", "model": "gemini-flash-worker-agy"}
+    for model, ok in (("gemini-pro-orchestrator", True), ("gemini-pro-orchestrator-neon", True), ("gemini-helium-xhigh", False),
+                      ("gemini-4-carbon-high", False)):
+        try:
+            ac.check_planner_model(step, ac.observed_names(model), model)
+            got = True
+        except RuntimeError:
+            got = False
+        if got != ok:
+            errors.append(f"шаг исполнителя у {model}: принят={got}")
+    if "orchestrator —" not in jm.choices_help(rules):
+        errors.append("режима оркестрации нет в описании инструмента")
+    if not errors:
+        print("[PASS] Jio: режим оркестрации с причиной, шаги исполнителя не считаются подменой")
+    return errors
+
+
+def check_silent_media() -> list[str]:
+    """Chrome агентов запускается без звука, а правило «не проигрывать» приходит в каждой задаче агентам."""
+    from unittest.mock import patch
+    import hidden_desktop as hd
+    import hub
+
+    errors: list[str] = []
+    cmds = []
+
+    class Handle:
+        def Close(self):
+            pass
+    with patch.object(hd, "spawn", lambda cmd, *a, **k: (cmds.append(cmd), (Handle(), 1))[1]):
+        hd.launch_background([r"C:\Chrome\chrome.exe", "--x", "https://flow.google"])
+        hd.launch_background([r"C:\Jio\Antigravity.exe", "--x"])
+    if cmds[0].count("--mute-audio") != 1 or cmds[0][-1] != "https://flow.google" or "--mute-audio" in cmds[1]:
+        errors.append(f"запуск окон: {cmds}")
+    errors += [f"{t}: в задаче нет правила о звуке" for t in ("codex", "antigravity", "deepseek", "hermes") if hub.SILENT not in hub._wrap("claude", t, 1, "x")]
+    if not errors:
+        print("[PASS] звук: Chrome агентов запускается без звука, правило есть в каждой задаче")
+    return errors
+
+
 FAST_CHECKS = (
     "check_py_compile", "check_hub_rules_and_routing", "check_clients_and_mcp_signatures",
     "check_antigravity_hydrogen_xhigh", "check_dom_bridges", "check_argon_failover_and_questions",
@@ -4465,6 +4930,7 @@ FAST_CHECKS = (
     "check_reliability_failures_restart_orphans",
     "check_security_store_and_routing", "check_google_ui_december_2026",
     "check_desktop_store_apps", "check_desktop_select_and_point", "check_desktop_mouse_and_text",
+    "check_vids_bridge", "check_media_agents", "check_codex_agent", "check_codex_priority_and_models", "check_jio_waits_for_hub_tools", "check_jio_orchestrator", "check_silent_media",
 )
 LIVE_CHECKS = (
     "check_gemini_shortcut_and_processes", "check_mcp_configs", "check_agent_docs_match_rules",

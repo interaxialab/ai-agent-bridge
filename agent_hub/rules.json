@@ -1,38 +1,85 @@
 {
-  "_comment": "Кто кому может писать через agent_hub. Claude Code пишет всем (в коде), адреса claude и antigravity_main (личный Antigravity владельца) закрыты для входящих запросов. antigravity — рабочий Antigravity под аккаунтом Jio (алиас antigravity_jio). argon и flow только исполняют.",
+  "_comment": "Кто кому может писать через agent_hub. Claude Code пишет всем (в коде), адреса claude и antigravity_main (личный Antigravity владельца) закрыты для входящих запросов. antigravity — рабочий Antigravity под аккаунтом Jio (алиас antigravity_jio). argon, flow, vids, music и voice только исполняют.",
   "allow": {
     "antigravity_main": [
+      "codex",
+      "codex_jio",
       "antigravity",
       "deepseek",
       "hermes",
       "argon",
       "neon",
-      "flow"
+      "flow",
+      "vids",
+      "music",
+      "voice"
     ],
     "antigravity": [
+      "codex",
+      "codex_jio",
       "deepseek",
       "hermes",
       "argon",
       "neon",
-      "flow"
+      "flow",
+      "vids",
+      "music",
+      "voice"
+    ],
+    "codex": [
+      "codex_jio",
+      "antigravity",
+      "deepseek",
+      "hermes",
+      "argon",
+      "neon",
+      "flow",
+      "vids",
+      "music",
+      "voice"
+    ],
+    "codex_jio": [
+      "codex",
+      "antigravity",
+      "deepseek",
+      "hermes",
+      "argon",
+      "neon",
+      "flow",
+      "vids",
+      "music",
+      "voice"
     ],
     "deepseek": [
+      "codex",
+      "codex_jio",
       "antigravity",
       "hermes",
       "argon",
       "neon",
-      "flow"
+      "flow",
+      "vids",
+      "music",
+      "voice"
     ],
     "hermes": [
+      "codex",
+      "codex_jio",
       "antigravity",
       "deepseek",
       "argon",
       "neon",
-      "flow"
+      "flow",
+      "vids",
+      "music",
+      "voice"
     ],
     "argon": [],
     "neon": [],
-    "flow": []
+    "flow": [],
+    "vids": [],
+    "music": [],
+    "voice": []
   },
   "_models": "Модель для вызовов через мост (настройки самих агентов не меняются). Пусто — модель агента по умолчанию.",
   "models": {
@@ -45,7 +92,7 @@
       "model": "gemini-3.5-flash-lite"
     }
   },
-  "_jio_models": "Модели Antigravity Jio. default — без указания модели; families — модели на выбор: efforts — доступные уровни рассуждений, effort — обычный уровень, free — можно без причины (model_reason). min_left — доля лимита, ниже которой доступна только основная.",
+  "_jio_models": "Модели Antigravity Jio. default — без указания модели; families — модели на выбор: efforts — доступные уровни рассуждений, effort — обычный уровень, free — можно без причины (model_reason). min_left — доля лимита, ниже которой доступна только основная. signed_by — кем ещё могут быть подписаны ответы: в режиме оркестрации рутину выполняет другая модель, это не подмена.",
   "jio_models": {
     "default": "gemini-helium-xhigh",
     "fallback": "gemini-4-hydrogen-xhigh",
@@ -62,7 +109,7 @@
         ],
         "effort": "xhigh",
         "free": true,
-        "when": "основная, для всех задач"
+        "when": "основная, для всех задач; уровень подбирайте: low — найти и перечислить, medium — обычная правка и сводка, high — ревью, xhigh — трудное рассуждение"
       },
       "carbon": {
         "model": "gemini-4-carbon-{effort}",
@@ -74,6 +121,17 @@
         "effort": "high",
         "when": "когда основной не хватает: сложная правка в нескольких файлах, отладка, ревью с неочевидными связями"
       },
+      "orchestrator": {
+        "model": "gemini-pro-orchestrator",
+        "efforts": [
+          "auto"
+        ],
+        "effort": "auto",
+        "signed_by": [
+          "gemini-flash-worker-agy"
+        ],
+        "when": "режим оркестрации: Carbon составляет план, дешёвый исполнитель делает рутину. Большая задача из многих шагов; для мелкой невыгоден — один план занимает минуты"
+      },
       "neon": {
         "model": "gemini-4-neon-{effort}",
         "efforts": [
@@ -84,9 +142,158 @@
         ],
         "effort": "high",
         "when": "самая сильная, тратит больше всех: доказательство, архитектура, аудит безопасности боевого кода или задача, с которой не справилась Carbon"
+      },
+      "orchestrator-neon": {
+        "model": "gemini-pro-orchestrator-neon",
+        "efforts": [
+          "auto"
+        ],
+        "effort": "auto",
+        "signed_by": [
+          "gemini-flash-worker-agy"
+        ],
+        "when": "то же с планировщиком Neon: большая и при этом очень сложная задача"
       }
     }
   },
+  "_codex_models": "Модели обоих Codex. default — без указания model; free — можно без причины (model_reason); reason_efforts — уровни, для которых причина нужна всё равно; min_left — доля лимита, ниже которой доступны только free. Цены — learn.chatgpt.com/docs/pricing (2026-12-26): Luna в 20 раз дешевле Sol, Terra в 2 раза дешевле, Astra в 4 раза дороже.",
+  "codex_models": {
+    "default": "sol",
+    "min_left": 0.15,
+    "reason_min_chars": 20,
+    "families": {
+      "luna": {
+        "model": "gpt-6-luna",
+        "efforts": [
+          "low",
+          "medium",
+          "high"
+        ],
+        "effort": "medium",
+        "free": true,
+        "when": "простое и повторяемое: найти, перечислить, переформатировать, мелкая правка по образцу; расход в 20 раз меньше sol"
+      },
+      "terra": {
+        "model": "gpt-6.1-terra",
+        "efforts": [
+          "low",
+          "medium",
+          "high"
+        ],
+        "effort": "medium",
+        "free": true,
+        "when": "картинки, скриншоты, тексты; расход вдвое меньше sol"
+      },
+      "sol": {
+        "model": "gpt-6.2-sol",
+        "efforts": [
+          "low",
+          "medium",
+          "high",
+          "xhigh"
+        ],
+        "effort": "medium",
+        "reason_efforts": [
+          "xhigh"
+        ],
+        "free": true,
+        "when": "обычная: код, отладка, ревью; high — запутанный баг"
+      },
+      "astra": {
+        "model": "gpt-6.3-astra",
+        "efforts": [
+          "low",
+          "medium",
+          "high",
+          "xhigh"
+        ],
+        "effort": "medium",
+        "when": "только по просьбе владельца или если sol на high не справилась; расход в 4 раза больше sol"
+      }
+    }
+  },
+  "_prefer": "Задачу для codex мост сначала отдаёт codex_jio; к codex переходит, когда у codex_jio нет входа или кончился лимит (fallback.agents).",
+  "prefer": {
+    "codex": "codex_jio"
+  },
+  "_agent_guide": "Кому какую задачу отдавать: [задача, кому, модель и уровень]. Попадает в описание ask_agent и в документы агентов.",
+  "agent_guide": [
+    [
+      "короткий ответ, план, напоминание, Telegram",
+      "hermes",
+      "—"
+    ],
+    [
+      "расчёты, таблицы, офисные файлы",
+      "deepseek",
+      "—"
+    ],
+    [
+      "найти, перечислить, переформатировать, правка по образцу",
+      "codex",
+      "luna, low"
+    ],
+    [
+      "описать картинку или скриншот, написать текст",
+      "codex",
+      "terra, low–medium"
+    ],
+    [
+      "обычный код, тест, отладка",
+      "codex",
+      "sol, medium"
+    ],
+    [
+      "запутанный баг, большая правка",
+      "codex",
+      "sol, high"
+    ],
+    [
+      "sol на high не справилась или попросил владелец",
+      "codex",
+      "astra + model_reason"
+    ],
+    [
+      "прочитать много файлов, собрать сводку",
+      "antigravity",
+      "helium, effort low–medium"
+    ],
+    [
+      "ревью PR, безопасность, методика",
+      "antigravity",
+      "role; helium, effort high"
+    ],
+    [
+      "отладка с неочевидными связями",
+      "antigravity",
+      "carbon + model_reason"
+    ],
+    [
+      "большая задача из многих шагов",
+      "antigravity",
+      "orchestrator + model_reason"
+    ],
+    [
+      "архитектура, доказательство, аудит боевого кода",
+      "antigravity",
+      "neon + model_reason; если шагов много — orchestrator-neon"
+    ],
+    [
+      "второе независимое мнение",
+      "другая семья: после antigravity — codex, и наоборот",
+      "codex: sol, medium; antigravity: helium, high"
+    ],
+    [
+      "сложная физика и математика, HTML-анимация, поиск в интернете",
+      "argon или neon",
+      "—"
+    ],
+    [
+      "видео, монтаж, музыка, озвучка",
+      "flow",
+      "только если это и есть задача: тратит кредиты"
+    ]
+  ],
   "max_depth": 3,
   "per_sender_per_hour": 30,
   "_fallback": "Запасные варианты при исчерпании лимита (402/403/429/quota): сначала следующая модель того же агента (models), затем другой агент (agents). Исчерпанная модель пропускается cooldown_minutes минут (state/cooldown.json). Аргон и Flow не подменяются.",
@@ -121,6 +328,9 @@
       ]
     },
     "agents": {
+      "codex_jio": [
+        "codex"
+      ],
       "deepseek": [
         "hermes",
         "antigravity"

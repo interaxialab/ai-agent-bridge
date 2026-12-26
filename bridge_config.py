@@ -98,6 +98,12 @@ PYTHON_EXE = _p("PYTHON_EXE", _first_file(OWNER_LOCALAPPDATA / "Programs" / "Pyt
 
 # Agents: Hermes, DeepSeek Harness, agent-desktop.
 HERMES_DIR = _p("HERMES_DIR", OWNER_LOCALAPPDATA / "hermes")
+# Codex (OpenAI): сам codex.exe, без обёртки npm — иначе по таймауту останется живой дочерний процесс.
+CODEX_EXE = _p("CODEX_EXE", OWNER_APPDATA / "npm" / "node_modules" / "@openai" / "codex" / "node_modules" / "@openai"
+               / "codex-win32-x64" / "vendor" / "x86_64-pc-windows-msvc" / "bin" / "codex.exe")
+CODEX_HOME = _p("CODEX_HOME", OWNER_HOME / ".codex")             # вход в ChatGPT, сессии и config.toml
+CODEX_JIO_HOME = _p("CODEX_JIO_HOME", OWNER_HOME / ".codex-2" if JIO_HOME == OWNER_HOME else JIO_HOME / ".codex")  # второй аккаунт
+CODEX_CONFIG = _p("CODEX_CONFIG", CODEX_HOME / "config.toml")
 DSH_HOME = _p("DSH_HOME", OWNER_HOME)                           # в нём папка .dsh
 AGENT_DESKTOP_EXE = _p("AGENT_DESKTOP_EXE", OWNER_APPDATA / "npm" / "node_modules" / "agent-desktop"
                        / "bin" / "agent-desktop-win32-x64.exe")

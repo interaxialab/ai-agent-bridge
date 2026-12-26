@@ -116,6 +116,8 @@ def owner_of(p: Proc, by_pid: dict) -> str:
         return "Antigravity Jio" if JIO_MARK.lower() in (parent.cmd or "").lower() else "Antigravity (основной)"
     if "hermes" in pn:
         return "Hermes"
+    if pn.startswith("codex"):
+        return "Codex"
     return f"{parent.name} {parent.pid}"
 
 

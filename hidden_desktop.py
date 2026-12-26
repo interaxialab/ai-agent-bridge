@@ -179,7 +179,10 @@ def spawn(cmd: list, desktop: str = NAME, cwd: Optional[str] = None, flags: int 
 
 
 def launch_background(cmd: list) -> int:
-    """Запуск окна моста (Chrome, Jio): на скрытом столе, а если он выключен — как раньше, на экране."""
+    """Запуск окна моста (Chrome, Jio): на скрытом столе, а если он выключен — как раньше, на экране.
+    Chrome агентов всегда без звука: на странице Flow или Vids ролик и музыка запускаются сами. В готовых файлах звук есть."""
+    if Path(cmd[0]).name.lower() == "chrome.exe" and "--mute-audio" not in cmd:
+        cmd = [cmd[0], "--mute-audio", *cmd[1:]]
     h, pid = spawn(cmd, NAME if enabled() else DEFAULT, flags=getattr(subprocess, "DETACHED_PROCESS", 0))
     h.Close()
     return pid
